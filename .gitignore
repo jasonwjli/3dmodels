@@ -1,0 +1,10 @@
+/_Archive-624700b7/
+/.blender/
+/.msi/
+*.bak
+*.log
+*.swap
+/624700b7-animations/*-check.glb
+/624700b7-animations/*-tracks.json
+/624700b7-animations/hair-clearance*.json
+/624700b7-animations/shoulder-staging.txt
