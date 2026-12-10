@@ -8,3 +8,6 @@
 /624700b7-animations/*-tracks.json
 /624700b7-animations/hair-clearance*.json
 /624700b7-animations/shoulder-staging.txt
+
+/character-creator/node_modules/
+/character-creator/dist/

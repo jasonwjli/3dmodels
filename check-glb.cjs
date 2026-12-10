@@ -4,7 +4,9 @@ const off=28+b.readUInt32LE(12);
 const skin=j.skins[0];
 let triangles=0, badWeights=0, badJoints=0;
 for (const m of j.meshes) for(const p of m.primitives){
- triangles+=j.accessors[p.indices].count/3;
+ triangles+=(p.indices===undefined?j.accessors[p.attributes.POSITION].count:j.accessors[p.indices].count)/3;
+ if(p.attributes.WEIGHTS_0===undefined&&p.attributes.JOINTS_0===undefined)continue;
+ if(p.attributes.WEIGHTS_0===undefined||p.attributes.JOINTS_0===undefined)throw Error('Incomplete skin attributes');
  const wa=j.accessors[p.attributes.WEIGHTS_0], ja=j.accessors[p.attributes.JOINTS_0];
  const wv=j.bufferViews[wa.bufferView], jv=j.bufferViews[ja.bufferView];
  const ws=off+(wv.byteOffset||0)+(wa.byteOffset||0), js=off+(jv.byteOffset||0)+(ja.byteOffset||0);
@@ -21,4 +23,5 @@ for (const m of j.meshes) for(const p of m.primitives){
  }
 }
 console.log(JSON.stringify({triangles,joints:skin.joints.length,badWeights,badJoints,animations:j.animations?.map(a=>({name:a.name,channels:a.channels.length,seconds:Math.max(...a.samplers.map(s=>j.accessors[s.input].max[0]))-Math.min(...a.samplers.map(s=>j.accessors[s.input].min[0]))})),morphs:j.meshes.flatMap(x=>x.extras?.targetNames||[]),images:j.images?.length},null,2));
+
 

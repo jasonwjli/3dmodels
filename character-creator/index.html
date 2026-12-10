@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#151917"><title>Character Studio</title>
+</head>
+<body>
+<main>
+<header><div class="mark" aria-hidden="true">◈</div><h1>Character Studio</h1><span class="status" id="save-status" role="status"></span></header>
+<section class="layout">
+<section class="stage" aria-label="Character preview">
+<div id="viewport"></div><div class="stage-status" id="stage-status" role="status"></div>
+<div class="stage-top"><span>Field Agent · 624700b7</span><button id="reset" type="button">Reset view</button></div>
+<div class="view-controls" id="view-controls" role="group" aria-label="Preview camera">
+<button id="full-view" type="button" aria-pressed="true">Full Body</button>
+<button id="face-view" type="button" aria-pressed="false">Face</button>
+<select id="face-angle" aria-label="Face angle" hidden><option value="0">Front</option><option value="45">Three-quarter</option><option value="90">Side</option></select>
+</div>
+<div class="playback"><button id="play" type="button" aria-pressed="false">Pause</button><span id="clip-label"></span></div>
+</section>
+<form id="profile" class="panel">
+<h2>Build your character</h2>
+<label for="name">Profile name</label><input id="name" maxlength="32" placeholder="Enter a name" required>
+<label for="outfit">Outfit</label><select id="outfit"><option value="trail">Trail</option><option value="training">Training</option></select>
+<label for="equipment">Equipment</label><select id="equipment"></select>
+<div id="movement"><label for="animation">Animation</label><select id="animation"></select></div>
+<div id="prop-controls" hidden><label for="pose">Pose</label><select id="pose"><option>Standing</option><option>Kneeling</option><option>Prone</option></select><button id="fire" type="button">Play fire animation</button></div>
+<button type="submit" class="primary">Save profile</button>
+</form>
+</section>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body></html>

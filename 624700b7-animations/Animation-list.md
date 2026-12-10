@@ -43,3 +43,21 @@ Walk has a front-biased swing of about 23 degrees forward and 11 degrees back. R
 ## Walking shoulder and leg repair
 
 Walk and Walk in place are based on the version before the underarm morph and hip narrowing. Shoulder endpoints are lowered by approximately 1 cm. The hip geometry and spacing are retained, and the ankle paths match the 16.8 cm spacing measured in Idle. The fore-aft ankle targets are shortened by 10 percent and leg angles are resolved with a forward knee pole. At 60 samples per second, Blender found no intersections between the checked arm and torso regions or between the feet.
+
+## Stylized prop animations
+
+The prop families are Pistol, Rifle, MP5, MK4 and Sniper. Each has six clips: Standing-Hold, Standing-Fire, Kneeling-Hold, Kneeling-Fire, Prone-Hold and Prone-Fire. Prefix each with the prop family, e.g. Sniper-Kneeling-Fire. Sniper uses the existing Rifle body motion with tracks that select the scoped game prop.
+
+- Hold is a 1.5-second idle loop.
+- Fire is a 0.8-second single response; switch back to Hold after it plays.
+- Props are right-hand attachments. The clip selects the matching prop and hides the others. Existing clips hide all props.
+- Prone prop clips use the compact bun. Standing and kneeling prop clips use the ponytail.
+- Each prop has its own hand contact targets. The support arm follows the prop through both clips, and finger and thumb tracks are fitted to each prop.
+
+## Swim upper-arm connection
+
+Both swim clips now share a portion of upper-arm rotation with the clavicle. The upper-arm orientation is compensated to preserve the stroke, and the earlier breaststroke shoulder-volume correction is reduced to avoid an abrupt contour change. Blender reimport confirmed one closed body component and retained swim bun switching. At 60 samples per second, breaststroke shoulder-region peak 95th-percentile edge stretch fell from 1.94x to 1.86x. Some localized folding remains. All non-swim clips and prop tracks are unchanged.
+
+## Shoulder width during locomotion
+
+Walk, Walk in place, and Run in place use the Idle lateral shoulder offsets. The arms swing predominantly forward and back, with clearance sampled around the torso and wrist rotations aligned more closely with the forearms. Run in place keeps the ankle tracks near the Idle stance width, using the original fore-aft and vertical targets in the leg solve. Shoulder width measures 34.8 cm during locomotion and 35.2 cm in Idle.
