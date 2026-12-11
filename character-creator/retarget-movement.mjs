@@ -5,6 +5,12 @@ export const movementNames = [
   'Ride idle', 'Ride walk', 'Ride run', 'Swim breaststroke', 'Tread water',
 ];
 export const propNames = ['Pistol','Rifle','MP5','MK4','Sniper'];
+export const webPropNames = ['Pistol','MP5','Sniper'];
+
+export function isWebAnimation(name) {
+  const family = name.split('-')[0];
+  return !propNames.includes(family) || webPropNames.includes(family);
+}
 
 function jointFrames(json) {
   const parents = new Map(json.nodes.flatMap((node, index) =>
@@ -55,7 +61,7 @@ export function retargetMovement(source, target) {
   }
 
   const equipmentClips = source.json.animations.filter(clip =>
-    propNames.some(prop => clip.name.startsWith(prop+'-')));
+    webPropNames.some(prop => clip.name.startsWith(prop+'-')));
   json.animations = [...movementNames,...equipmentClips.map(clip=>clip.name)].map(name => {
     const original = source.json.animations.find(clip => clip.name === name);
     const clip = {name,channels:[],samplers:[]};

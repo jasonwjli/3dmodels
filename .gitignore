@@ -11,6 +11,7 @@
 
 /character-creator/node_modules/
 /character-creator/dist/
+/character-creator/.generated/
 /character-creator/src/model-versions.generated.json
 /character-creator/src/wardrobe-previews.generated.json
 /character-creator/.texture-cache/

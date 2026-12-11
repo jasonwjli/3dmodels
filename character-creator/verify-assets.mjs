@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {AnimationMixer, Box3, LoopOnce, Vector3} from 'three';
+import {AnimationMixer, Box3, Group, LoopOnce, Vector3} from 'three';
 import {blendNeckSkin} from './src/neck-blend.js';
 import {isolateWardrobeItem} from './src/wardrobe-thumbnails.js';
 import {ConvexHull} from 'three/addons/math/ConvexHull.js';
@@ -9,10 +9,15 @@ import {fitWardrobe, outfits, resolveOutfit, restoreClothing} from './src/outfit
 import {accessoryOptions, fitAccessories, restoreAccessories} from './src/accessories.js';
 import {dresses, separateBottoms, skirtStyles} from './src/skirts.js';
 import {fitHeels, sportShoes} from './src/heels.js';
-import {movementNames,propNames} from './retarget-movement.mjs';
+import {isWebAnimation,movementNames,webPropNames} from './retarget-movement.mjs';
+import {generatedModels,generatedPublic} from './asset-paths.mjs';
+import {equipmentAfterSelection,makeStowMounts,placeWeapon} from './src/equipment-preview.js';
 
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async()=>({width:1,height:1});
+assert.deepEqual(equipmentAfterSelection({pack:true,weapon:null},'MP5'),{pack:false,weapon:'MP5'});
+assert.deepEqual(equipmentAfterSelection({pack:false,weapon:'Sniper'},'Field pack'),{pack:true,weapon:null});
+assert.deepEqual(equipmentAfterSelection({pack:true,weapon:null},'Pistol'),{pack:true,weapon:'Pistol'});
 assert.equal(resolveOutfit('training'),'training');
 assert.equal(resolveOutfit('tracksuit'),'tracksuit');
 assert.equal(resolveOutfit('missing'),'trail');
@@ -24,16 +29,16 @@ assert.equal(restoreAccessories({hat:'missing',wrist:'watch'}).wrist,'watch');
 assert.equal(restoreAccessories({hat:'missing'}).hat,'none');
 const loader=new GLTFLoader();
 async function load(file){
-  const data=await fs.readFile(file instanceof URL?file:new URL('./public/models/'+file,import.meta.url));
+  const data=await fs.readFile(file instanceof URL?file:new URL(file,generatedModels));
   return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
 }
 const field=await load('624700b7-female-animations.glb');
 const fieldFile='624700b7-female-animations.glb';
 const master=await fs.readFile(new URL('../624700b7-animations/'+fieldFile,import.meta.url));
-const browserAsset=await fs.readFile(new URL('./public/models/'+fieldFile,import.meta.url));
+const browserAsset=await fs.readFile(new URL(fieldFile,generatedModels));
 const glbJson=b=>JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));
-assert.deepEqual(glbJson(browserAsset).animations,glbJson(master).animations,
-  'Field Agent retains all canonical animation channels');
+assert.deepEqual(glbJson(browserAsset).animations,glbJson(master).animations.filter(clip=>isWebAnimation(clip.name)),
+  'Field Agent retains the published canonical animation channels');
 function bodyPositions(file,name){
   const json=glbJson(file);
   const node=json.nodes.find(entry=>entry.name===name);
@@ -64,7 +69,11 @@ for(const mesh of faceMeshes){
     }
   }
 }
-const props=['Pistol','Rifle','MP5','MK4','Sniper'];
+const props=webPropNames;
+for(const name of ['rifle','mk4']){
+  await assert.rejects(fs.access(new URL(name+'.glb',generatedModels)),{code:'ENOENT'});
+  await assert.rejects(fs.access(new URL('wardrobe-equipment/'+name+'.png',generatedPublic)),{code:'ENOENT'});
+}
 for(const name of props){
   const url=new URL('../624700b7-animations/Equipment/'+name.toLowerCase()+'.glb',import.meta.url);
   const data=await fs.readFile(url);
@@ -115,7 +124,7 @@ for(const prop of props)for(const pose of ['Standing','Kneeling','Prone']){
   select(hold);assert.deepEqual(shown(),[prop]);
   select('Walk');assert.deepEqual(shown(),[]);
 }
-console.log('15 prop/pose combinations, Fire completion, and prop cleanup passed.');
+console.log(props.length*3+' prop/pose combinations, Fire completion, and prop cleanup passed.');
 const pack=(await load('field-pack.glb')).scene;
 const spine=field.scene.getObjectByName('mixamorigSpine2')??field.scene.getObjectByName('mixamorig:Spine2');
 assert(spine,'Pack attachment bone');
@@ -195,21 +204,40 @@ assert.deepEqual([tail.morphTargetInfluences[0],bun.morphTargetInfluences[0]],[1
 console.log('Reference ponytail and swim bun switch correctly.');
 
 function verifyWardrobe(root,body,design,mixer,clips){
+  const portrait=root.getObjectByName('Head');
+  const headColors=portrait.geometry.attributes.color;
+  const headTint=portrait.material.vertexColors;
+  const oldBodyColors=body.geometry.attributes.color;
+  let image;
   globalThis.document={createElement:()=>({getContext:()=>({
-    drawImage(){},
-    getImageData(){return {data:new Uint8ClampedArray([174,126,97,255])};},
+    drawImage(source){image=source;},
+    getImageData(){
+      const pixel=image===portrait.material.map?.image?[211,161,115,255]:[150,101,79,255];
+      return {data:new Uint8ClampedArray(pixel)};
+    },
   })})};
-  try{blendNeckSkin(root);}finally{delete globalThis.document;}
-  for(const mesh of [body,root.getObjectByName('Head')]){
-    assert(mesh.material.vertexColors&&mesh.geometry.attributes.color,'neck tint uses standard vertex colors');
-    assert(mesh.geometry.attributes.color.array.every(Number.isFinite),'neck tint contains finite colors');
+  try{blendNeckSkin(root,design.height);}finally{delete globalThis.document;}
+  assert.equal(portrait.geometry.attributes.color,headColors,'skin matching preserves the face vertex colors');
+  assert.equal(portrait.material.vertexColors,headTint,'skin matching preserves the face material');
+  assert(body.material.vertexColors&&body.geometry.attributes.color,'body tint uses standard vertex colors');
+  assert(body.geometry.attributes.color.array.every(Number.isFinite),'body tint contains finite colors');
+  const bodyColors=body.geometry.attributes.color, positions=body.geometry.attributes.position;
+  let correctedLeg=false;
+  for(let i=0;i<positions.count;i++){
+    if(positions.getY(i)>.70*design.height/1.75)continue;
+    if(Math.abs(bodyColors.getX(i)-(oldBodyColors?.getX(i)??1))>.001){
+      correctedLeg=true;
+      break;
+    }
   }
+  assert(correctedLeg,'skin correction reaches the legs');
   const vertexIds=body.geometry.index.array.slice().sort();
   const outfit=fitWardrobe(root,design);
   const garment=root.getObjectByName('Fitted garment layers');
   assert(garment?.isSkinnedMesh&&garment.skeleton===body.skeleton,'garment layers follow the body rig');
   const accessories=fitAccessories(root,design);
   outfit('trail');
+  assert(garment.material.slice(1).every(material=>!material.vertexColors),'skin tint leaves the clothing unchanged');
   accessories({eyewear:'clear'});
   root.updateMatrixWorld(true);
   const isolated=isolateWardrobeItem(root,'eyewear','clear',restoreClothing());
@@ -368,7 +396,7 @@ for(const [id,height,weight,shoulders,pelvis] of [
 ]){
   if(id!=='624700b7'){
     const latest=await fs.readFile(new URL('../HumanModels/'+id+'/'+id+'.glb',import.meta.url));
-    const preview=await fs.readFile(new URL('./public/models/'+id+'.glb',import.meta.url));
+    const preview=await fs.readFile(new URL(id+'.glb',generatedModels));
     assert(bodyPositions(latest,'Torso').equals(bodyPositions(preview,'Torso')),id+' preview uses the latest body');
   }
   const file=new URL('../HumanModels/'+id+'/'+id+'.glb',import.meta.url);
@@ -376,7 +404,7 @@ for(const [id,height,weight,shoulders,pelvis] of [
   assert.deepEqual(created.animations.map(clip=>clip.name).sort(),['Idle','Run in place','Walk']);
   if(id!=='624700b7'){
     const web=await load(id+'.glb');
-    const equipment=field.animations.filter(clip=>propNames.some(prop=>clip.name.startsWith(prop+'-')));
+    const equipment=field.animations.filter(clip=>props.some(prop=>clip.name.startsWith(prop+'-')));
     assert.deepEqual(web.animations.map(clip=>clip.name),[...movementNames,...equipment.map(clip=>clip.name)]);
     assert(web.scene.getObjectByName('mixamorigRightHand'),id+' prop mount');
     assert(web.scene.getObjectByName('mixamorigSpine2'),id+' pack mount');
@@ -432,7 +460,52 @@ for(const [id,height,weight,shoulders,pelvis] of [
   localMixer.stopAllAction();
   const preview=id==='624700b7'?field:created;
   const previewBody=id==='624700b7'?preview.scene.getObjectByName('Continuous_body'):body;
-  verifyWardrobe(preview.scene,previewBody,{height,shoulders,pelvis,eyewearLift:id==='624700b7'?0:.015},new AnimationMixer(preview.scene),preview.animations);
+  const design={height,shoulders,pelvis,eyewearLift:id==='624700b7'?0:.015};
+  verifyWardrobe(preview.scene,previewBody,design,new AnimationMixer(preview.scene),preview.animations);
+  const owner={
+    character:id==='624700b7'?'field':id,
+    propMount:preview.scene.getObjectByName('mixamorigRightHand'),
+    stow:makeStowMounts(preview.scene,design),
+    props:new Map(['Pistol','MP5','Sniper'].map(name=>[name,new Group()])),
+  };
+  preview.scene.updateMatrixWorld(true);
+  const toLocal=node=>preview.scene.worldToLocal(node.getWorldPosition(new Vector3()));
+  const rightLeg=preview.scene.getObjectByName('mixamorigRightUpLeg')??preview.scene.getObjectByName('mixamorig:RightUpLeg');
+  assert.equal(Math.sign(toLocal(owner.stow.hip).x),Math.sign(toLocal(rightLeg).x),id+' holster is on the right');
+  const sling=owner.stow.sling;
+  const slingSkin=sling.geometry.attributes.skinWeight;
+  for(let i=0;i<slingSkin.count;i++){
+    assert(Math.abs(slingSkin.getX(i)+slingSkin.getY(i)-1)<1e-6,id+' sling has normalized weights');
+  }
+  const backAngles=new Map();
+  for(const [name,prop] of owner.props){
+    const stow=name==='Pistol'?owner.stow.hip:owner.stow.back;
+    placeWeapon(owner,name,false);
+    assert.equal(prop.parent,stow,id+' '+name+' stowed');
+    assert(stow.visible&&prop.visible);
+    assert.equal(sling.visible,name!=='Pistol');
+    if(name!=='Pistol')backAngles.set(name,Math.abs(new Vector3(0,1,0).applyQuaternion(prop.quaternion).x));
+    placeWeapon(owner,name,true);
+    assert.equal(prop.parent,owner.character==='field'
+      ? owner.propMount.children.find(child=>child.name.replace(/[_ ]/g,'')===name+'Prop')
+      : owner.propMount,id+' '+name+' held mount');
+    assert(!stow.children.includes(prop),id+' '+name+' only has one mount');
+    assert(!sling.visible,id+' sling hidden in hand preview');
+    placeWeapon(owner,null,false);
+    assert(!prop.visible&&!owner.stow.hip.visible&&!owner.stow.back.visible);
+  }
+  assert(backAngles.get('MP5')>backAngles.get('Sniper')&&backAngles.get('Sniper')>.25,id+' distinct diagonal angles');
+  placeWeapon(owner,'MP5',false);
+  const slingMixer=new AnimationMixer(preview.scene);
+  for(const clip of preview.animations.filter(clip=>['Idle','Walk','Run in place'].includes(clip.name))){
+    slingMixer.stopAllAction();
+    slingMixer.clipAction(clip).play();
+    slingMixer.update(clip.duration*.37);
+    preview.scene.updateMatrixWorld(true);
+    assert(sling.getVertexPosition(18,new Vector3()).toArray().every(Number.isFinite),id+' '+clip.name+' sling deforms');
+  }
+  slingMixer.stopAllAction();
+  placeWeapon(owner,null,false);
   console.log(id+' portrait, morphology, scale, locomotion, and outfits verified');
 }
 

@@ -1,9 +1,12 @@
 import { defineConfig } from 'vite';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {generatedPublic} from './asset-paths.mjs';
 
 export default defineConfig({
   base:'./',
+  publicDir:fileURLToPath(generatedPublic),
   plugins:[{
     name:'version-preview-assets',
     apply:'build',

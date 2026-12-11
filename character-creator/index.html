@@ -30,6 +30,7 @@
 <symbol id="icon-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
 <symbol id="icon-save" viewBox="0 0 24 24"><path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-7h8v7"/></symbol>
 <symbol id="icon-equipment" viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="15" rx="2"/><path d="M9 6V3h6v3m-7 6h8v5H8z"/></symbol>
+<symbol id="icon-weapons" viewBox="0 0 24 24"><path d="M3 6h18v5H12l-2 7H5l2-7H3z"/></symbol>
 </svg>
 <main>
 <header><div class="mark" aria-hidden="true">◈</div><h1>Character Studio</h1><span class="status" id="save-status" role="status"></span></header>
@@ -54,10 +55,8 @@
 </section>
 <section class="panel-page" id="motion-panel" aria-labelledby="motion-heading">
 <h2 id="motion-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-motion"/></svg><span class="button-copy">Motion</span></h2>
-<div class="compact-field"><label for="equipment" class="adaptive-icon" title="Equipment"><svg class="ui-icon" aria-hidden="true"><use href="#icon-equipment"/></svg><span class="button-copy">Equipment</span></label><select id="equipment"></select></div>
-<div id="movement" class="compact-field"><label for="animation" class="adaptive-icon" title="Animation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-motion"/></svg><span class="button-copy">Animation</span></label><select id="animation"></select></div>
+<div class="motion-selector"><div id="movement" class="compact-field"><label for="animation" class="adaptive-icon" title="Animation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-motion"/></svg><span class="button-copy">Animation</span></label><select id="animation"></select></div><button id="fire" class="adaptive-icon" type="button" aria-label="Play fire animation" title="Play fire animation" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-play"/></svg><span class="button-copy">Fire</span></button></div>
 <p id="heel-note" hidden>Mid-heel shoes support Idle and Walk previews.</p>
-<div id="prop-controls" hidden><div class="compact-field"><label for="pose" class="adaptive-icon" title="Pose"><svg class="ui-icon" aria-hidden="true"><use href="#icon-person"/></svg><span class="button-copy">Pose</span></label><select id="pose"><option>Standing</option><option>Kneeling</option><option>Prone</option></select></div><button id="fire" class="adaptive-icon" type="button" aria-label="Play fire animation" title="Play fire animation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-play"/></svg><span class="button-copy">Play fire animation</span></button></div>
 </section>
 <section class="panel-page" id="wardrobe-panel" aria-labelledby="wardrobe-heading">
 <div class="wardrobe-heading-row">

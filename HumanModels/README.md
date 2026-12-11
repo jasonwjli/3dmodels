@@ -13,9 +13,9 @@ The `chest-comparison.png` in each directory shows the previous and revised ches
 
 The female rigs include `ChestSupine` and `ChestMotion`. Set `ChestSupine` when the rig is in a lying pose to adjust soft-tissue shape. The Walk and Run in place clips animate `ChestMotion` with different amplitudes. The comparison images show the silhouette with the preview shirt applied.
 
-The GLBs include Idle, Walk, Run in place, BlinkLeft, BlinkRight, JawOpen and Smile. The web preview outfits are applied by Character Creator. The standalone Blender projects contain the rigged base bodies. The standalone 624700b7 uses the existing reference head, low ponytail and current locomotion. Character Creator loads the separate Field Agent GLB with the full 42-clip animation set.
+The GLBs include Idle, Walk, Run in place, BlinkLeft, BlinkRight, JawOpen and Smile. The web preview outfits are applied by Character Creator. The standalone Blender projects contain the rigged base bodies. The standalone 624700b7 uses the existing reference head, low ponytail and current locomotion. Character Creator builds its playable animation set from the separate 624700b7 master.
 
-To rebuild, run the Blender script with the existing Field Agent GLB, the portrait directory, and an output directory. See the [human model guide](../HUMAN-MODEL-GUIDE.md) for validation and export details.
+To rebuild, run the Blender script with the existing Field Agent GLB, the portrait directory, and an output directory. See the [human model guide](../docs/HUMAN-MODEL-GUIDE.md) for validation and export details.
 
 ```powershell
 blender --background --python-exit-code 1 --python 624700b7-animations/build-reference-humans.py -- 624700b7-animations/624700b7-female-animations.glb ProfileReferences candidate-humans

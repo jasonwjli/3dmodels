@@ -30,11 +30,11 @@ Create a neutral `Idle` early, then add `Walk` and `Run in place` or the clips r
 
 ### Repository retargeting helper
 
-Use [`retarget-624700b7.cjs`](retarget-624700b7.cjs) for the existing Worlda-style rig mapping. It expects unprefixed source joints such as `Chest` and `Left Upper Arm`, a target with the 624700b7 Mixamo-style names, a target `Idle` for relaxed finger rotations, and dense LINEAR or STEP animation tracks. It appends clips and adapts hips translation to the target height. Use unique clip names when appending. For other rigs, align rest orientations and revise the joint mapping before running it.
+Use [`retarget-624700b7.cjs`](../tools/retarget-624700b7.cjs) for the existing Worlda-style rig mapping. It expects unprefixed source joints such as `Chest` and `Left Upper Arm`, a target with the 624700b7 Mixamo-style names, a target `Idle` for relaxed finger rotations, and dense LINEAR or STEP animation tracks. It appends clips and adapts hips translation to the target height. Use unique clip names when appending. For other rigs, align rest orientations and revise the joint mapping before running it.
 
 ```powershell
-node retarget-624700b7.cjs source-motion.glb rigged-target.glb retargeted-candidate.glb
-node check-glb.cjs retargeted-candidate.glb
+node tools/retarget-624700b7.cjs source-motion.glb rigged-target.glb retargeted-candidate.glb
+node tools/check-glb.cjs retargeted-candidate.glb
 ```
 
 Review all imported clips on the target. Check shoulder width, floor height and hand posture, which can change because the source and target rigs have different proportions. Author the finger, morph and attachment tracks required by the new character.
@@ -70,13 +70,13 @@ node 624700b7-animations/pack-walk-repair.cjs $master $tracks $walkCandidate
 & $blender --background --python-exit-code 1 --python 624700b7-animations/verify-gait-proportions.py -- $master $walkCandidate $work centered close-walk
 ```
 
-**Smooth joints.** [`smooth-hip-transition.cjs`](624700b7-animations/smooth-hip-transition.cjs) supports the original hip pass and a `full-body` option. It smooths welded position groups and local weights while preserving the exported UVs and index topology. Its distance masks and named joints are fitted to 624700b7. Adapt them to another character's proportions. Use [`preview-hip-transition.py`](624700b7-animations/preview-hip-transition.py) with a before GLB, an after GLB and an output folder to inspect typical joints under motion.
+**Smooth joints.** [`smooth-hip-transition.cjs`](../624700b7-animations/smooth-hip-transition.cjs) supports the original hip pass and a `full-body` option. It smooths welded position groups and local weights while preserving the exported UVs and index topology. Its distance masks and named joints are fitted to 624700b7. Adapt them to another character's proportions. Use [`preview-hip-transition.py`](../624700b7-animations/preview-hip-transition.py) with a before GLB, an after GLB and an output folder to inspect typical joints under motion.
 
 ## 5. Export and verify before publishing
 
 From Blender, export the selected rig, meshes and intended actions as **glTF 2.0 Binary (.glb)**. Include skinning, morph targets, normals and UVs, and embed textures. Use supported PBR material nodes. Reimport the GLB into a clean Blender scene to verify hierarchy, feet at the origin, neutral bind pose, transforms, animation names and expressions.
 
-Run [`check-glb.cjs`](check-glb.cjs) and confirm `badWeights` and `badJoints` are zero. Compare the triangle count, clips and durations with your delivery spec. The repository checker assumes a single skin and float weights, so adapt it or use a glTF validator for assets with a different layout. For 624700b7, compare against the [animation list](624700b7-animations/Animation-list.md).
+Run [`check-glb.cjs`](../tools/check-glb.cjs) and confirm `badWeights` and `badJoints` are zero. Compare the triangle count, clips and durations with your delivery spec. The repository checker assumes a single skin and float weights, so adapt it or use a glTF validator for assets with a different layout. For 624700b7, compare against the [animation list](../624700b7-animations/Animation-list.md).
 
 | Check | What to review |
 |---|---|
@@ -87,16 +87,16 @@ Run [`check-glb.cjs`](check-glb.cjs) and confirm `badWeights` and `badJoints` ar
 
 ## 6. Integrate with Character Creator
 
-Once the candidate passes, keep one canonical GLB and copy that file into `character-creator/public/models/`. Add it to the character catalog in `character-creator/src/main.js`, with its model path, height, and outfit proportions. Review assumptions about bone names, clip names, camera height and attachments. The existing outfits assign materials to regions of the indexed body mesh. Refit those regions or supply properly skinned garments for a new body.
+Once the candidate passes, keep one canonical GLB under `HumanModels/`. Add it to the sync inputs in `character-creator/sync-models.mjs` and the character catalog in `character-creator/src/main.js`, with its model path, height, and outfit proportions. Model sync generates the web copy. Review assumptions about bone names, clip names, camera height and attachments. The existing outfits assign materials to regions of the indexed body mesh. Refit those regions or supply properly skinned garments for a new body.
 
-The [portrait-based human set](HumanModels/README.md) is an example of integrating different statures and builds into the picker.
+The [portrait-based human set](../HumanModels/README.md) is an example of integrating different statures and builds into the picker.
 
-For 624700b7, use the existing [web setup](character-creator/README.md) and run the checks below from `character-creator/`. Adapt the asset checks when integrating a different character, since the assertions include 624700b7-specific proportions and clip names.
+For 624700b7, use the existing [web setup](../character-creator/README.md) and run the checks below from `character-creator/`. Adapt the asset checks when integrating a different character, since the assertions include 624700b7-specific proportions and clip names.
 
 ```powershell
-node verify-assets.mjs
 npm run build
+node verify-assets.mjs
 npm run preview
 ```
 
-Check master, public and built GLB hashes for equality. Deliver the final GLB, an animation list, and representative face and full-body previews. Keep diagnostic renders, logs and staging assets out of the active release folders. Record which checks passed and any differences still visible in the target renderer.
+Verify that the staged and published copies match the generated manifest. Compare the generated model with the master for rig, animation, and geometry compatibility. Deliver the final GLB, an animation list, and representative face and full-body previews. Keep diagnostic renders, logs and staging assets out of the active release folders. Record which checks passed and any differences still visible in the target renderer.

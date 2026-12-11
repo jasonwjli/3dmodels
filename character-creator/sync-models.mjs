@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {compactModel} from './compact-model.mjs';
-import {propNames,retargetMovement} from './retarget-movement.mjs';
+import {isWebAnimation,propNames,retargetMovement,webPropNames} from './retarget-movement.mjs';
+import {generatedModels,generatedPublic} from './asset-paths.mjs';
+import path from 'node:path';
 import {encodeWebTextures} from './web-textures.mjs';
 
 const at = path => new URL(path, import.meta.url);
@@ -95,6 +97,7 @@ async function fieldAgent({json, bytes}) {
   const meshIndices=new Map(usedMeshes.map((index,next)=>[index,next]));
   json.meshes=usedMeshes.map(index=>json.meshes[index]);
   for(const node of json.nodes)if(node.mesh!==undefined)node.mesh=meshIndices.get(node.mesh);
+  json.animations=json.animations.filter(clip=>isWebAnimation(clip.name));
   return {json, bytes: Buffer.concat(chunks, offset)};
 }
 
@@ -113,7 +116,7 @@ async function writeModel(name, {json, bytes, imageOverrides}) {
   binHeader.writeUInt32LE(binary.length);
   binHeader.write('BIN\0', 4);
   const asset = Buffer.concat([header, metadata, binHeader, binary]);
-  await fs.writeFile(at('./public/models/' + name), asset);
+  await fs.writeFile(new URL(name,generatedModels), asset);
   return modelVersion(name, asset);
 }
 
@@ -121,10 +124,29 @@ function modelVersion(name, bytes) {
   return [name, createHash('sha256').update(bytes).digest('hex').slice(0, 16)];
 }
 
+async function preparePublicFiles(){
+  const root=await fs.realpath(at('./'));
+  const generated=at('./.generated/');
+  await fs.mkdir(generated,{recursive:true});
+  const parent=await fs.realpath(generated);
+  if(path.relative(root,parent)!=='.generated')throw Error('Generated asset directory is outside Character Creator');
+  try{
+    const destination=await fs.realpath(generatedPublic);
+    if(path.relative(parent,destination)!=='public')throw Error('Generated public directory is outside its staging folder');
+  }catch(error){
+    if(error.code!=='ENOENT')throw error;
+  }
+  await fs.rm(generatedPublic,{recursive:true,force:true});
+  await fs.cp(at('./public/'),generatedPublic,{recursive:true});
+  await fs.mkdir(generatedModels);
+}
+
+await preparePublicFiles();
 const source = await readGlb('../624700b7-animations/624700b7-female-animations.glb');
+const pack=await fs.readFile(at('../assets/equipment/field-pack.glb'));
+await fs.writeFile(new URL('field-pack.glb',generatedModels),pack);
 const assets = await Promise.all([
-  ...propNames.map(async prop => [prop.toLowerCase()+'.glb',await readGlb('../624700b7-animations/Equipment/'+prop.toLowerCase()+'.glb')]),
-  readGlb('./public/models/field-pack.glb').then(asset=>['field-pack.glb',asset]),
+  ...webPropNames.map(async prop => [prop.toLowerCase()+'.glb',await readGlb('../624700b7-animations/Equipment/'+prop.toLowerCase()+'.glb')]),
   fieldAgent({json:structuredClone(source.json),bytes:source.bytes})
     .then(asset => ['624700b7-female-animations.glb',asset]),
   ...['60171efe', '894b7e6b', '97861c5c'].map(async id => {
@@ -134,10 +156,8 @@ const assets = await Promise.all([
   }),
 ]);
 await encodeWebTextures(assets);
-const versions = await Promise.all(assets.map(([name,asset]) =>
-  name==='field-pack.glb'
-    ? fs.readFile(at('./public/models/'+name)).then(bytes=>modelVersion(name,bytes))
-    : writeModel(name,asset)));
+const versions = await Promise.all(assets.map(([name,asset]) => writeModel(name,asset)));
+versions.push(modelVersion('field-pack.glb',pack));
 await fs.writeFile(at('./src/model-versions.generated.json'), JSON.stringify(Object.fromEntries(versions)));
 const wardrobeIndex=await fs.readFile(at('./public/wardrobe/index.json'),'utf8').catch(error=>{
   if(error.code==='ENOENT')return '{}';

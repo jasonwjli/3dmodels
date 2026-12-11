@@ -58,6 +58,9 @@ export async function encodeWebTextures(assets) {
         fileURLToPath(at('./encode-web-textures.py')),'--',manifest],{maxBuffer:2**20});
     }catch(error){
       console.warn('WebP encoding unavailable. Unencoded textures will be kept.',error.stderr||error.message);
+    }finally{
+      await Promise.all([...jobs.values()].map(job=>fs.rm(job.source,{force:true})));
+      await fs.rm(manifest,{force:true});
     }
   }
   for(const {asset,index,output,size} of assignments){
