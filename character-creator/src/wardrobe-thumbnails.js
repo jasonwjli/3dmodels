@@ -192,8 +192,8 @@ export function createWardrobeThumbnails(renderer,scene,studioLights,faceLights,
         lights.forEach((light,index)=>{light.visible=visibility[index];});
         owner.heels.restore();
         resetPose();
-        owner.applyOutfit(state.clothing,owner.previewStyle);
-        owner.applyAccessories(state.accessories,owner.previewStyle);
+        owner.applyOutfit(state.clothing);
+        owner.applyAccessories(state.accessories);
         owner.heels.select(state.clothing.footwear);
         owner.heels.apply(false);
         canvas.dataset.preview=key;

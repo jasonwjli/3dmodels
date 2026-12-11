@@ -230,20 +230,8 @@ export function fitAccessories(root, design) {
       }
     }
   }
-  const helmet=mount('hat','preview-helmet',bone('Head'),new T.Vector3(0,bandY,centerZ));
-  const helmetCloth=fabric('ripstop');
-  const helmetShell=matte(0x515849,{map:helmetCloth,bumpMap:helmetCloth,bumpScale:.001,roughness:.84});
-  const dome=add(helmet,new T.SphereGeometry(1,36,18,0,Math.PI*2,0,Math.PI/2),helmetShell);
-  dome.scale.set(xRadius+.005*stature,crownHeight+.010*stature,zRadius+.006*stature);
-  const rim=Array.from({length:32},(_,i)=>{
-    const angle=i*Math.PI/16;
-    return new T.Vector3(dome.scale.x*Math.cos(angle),-.003*stature,dome.scale.z*Math.sin(angle));
-  });
-  loop(helmet,rim,.003*stature,matte(0x383d33,{roughness:.93}));
-
-  return function applyAccessories(value, previewStyle='') {
+  return function applyAccessories(value) {
     const selected=restoreAccessories(value);
-    if(previewStyle==='carrier')selected.hat='preview-helmet';
     for(const [slot, options] of Object.entries(pieces)){
       for(const [id, group] of Object.entries(options))group.visible=id===selected[slot];
     }

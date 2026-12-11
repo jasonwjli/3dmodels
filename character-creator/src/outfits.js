@@ -105,56 +105,6 @@ camo.repeat.set(7,7);
 camo.colorSpace=SRGBColorSpace;
 camo.needsUpdate=true;
 
-function makePreviewCamo() {
-  const tones=[0x30392c,0x51553b,0x6e6949,0x394b38,0x5d654a];
-  const pixels=Array.from({length:64*64},(_,i)=>{
-    const x=i%64, y=i>>6;
-    const patch=Math.sin(x*.27+Math.sin(y*.21)*2.7)+Math.sin(y*.47+x*.13)+.45*Math.sin(x*.94-y*.37);
-    const color=tones[Math.max(0,Math.min(tones.length-1,Math.floor((patch+2.5)*.95)))];
-    return [color>>16,(color>>8)&255,color&255,255];
-  }).flat();
-  const texture=new DataTexture(new Uint8Array(pixels),64,64);
-  texture.wrapS=texture.wrapT=RepeatWrapping;
-  texture.repeat.set(7,7);
-  texture.colorSpace=SRGBColorSpace;
-  texture.needsUpdate=true;
-  return texture;
-}
-const previewCamo=makePreviewCamo();
-
-export function equipmentPreviewStyle(clip) {
-  if(/^(Rifle|MP5|MK4|Sniper)-Standing-(Hold|Fire)$/.test(clip))return 'carrier';
-  if(/^Sniper-Prone-(Hold|Fire)$/.test(clip))return 'woodland';
-  return '';
-}
-
-function previewPanel(style,x,y,z,shoulderX,fit) {
-  const carrier=style==='carrier';
-  if(carrier){
-    if(x>=fit.wrist-.004&&y>1.20)return 9;
-    if(z>.015&&Math.abs(x-fit.kneeX)<.044&&Math.abs(y-fit.kneeY)<.063)return 11;
-    if(x>fit.shoulder*.96&&x<fit.shoulder+.095&&y>1.295&&y<1.449)return 10;
-  }
-  if(!style||Math.abs(z)<.022||shoulderX>.148||y<1.105||y>1.454)return null;
-  if(y>1.36&&(shoulderX<.062||shoulderX>.108))return null;
-  if(!carrier)return y<1.18+Math.sin(x*91)*.018?8:7;
-  const trim=shoulderX>.129||y<1.131||y>1.36||
-    [1.188,1.222,1.256].some(line=>Math.abs(y-line)<.003);
-  return trim?8:7;
-}
-
-function previewLift(index,x,y,fit) {
-  if(index===9)return .002;
-  if(index===7)return .016;
-  if(index===8)return .019;
-  const center=index===10?fit.shoulder+.043:fit.kneeX;
-  const height=index===10?1.374:fit.kneeY;
-  const span=index===10?.058:.044;
-  const rise=index===10?.078:.063;
-  const feather=Math.max(0,1-((x-center)/span)**2-((y-height)/rise)**2);
-  return .010+.011*feather;
-}
-
 export function fitWardrobe(root, design) {
   let body;
   root.traverse(mesh => {
@@ -169,7 +119,6 @@ export function fitWardrobe(root, design) {
   const reach = name => Math.abs(joint(name)[12]) / stature;
   root.updateMatrixWorld(true);
   const shoulder = reach('LeftArm'), elbow = reach('LeftForeArm'), wrist = reach('LeftHand');
-  const fit={shoulder,wrist,kneeX:reach('LeftLeg'),kneeY:joint('LeftLeg')[13]/stature};
   const sleeves = {shoulder, short: shoulder + (elbow - shoulder) * .47, elbow: elbow + .012, long: wrist - .019};
   const triangles = [];
   for (let index = 0; index < original.length; index += 3) {
@@ -193,20 +142,18 @@ export function fitWardrobe(root, design) {
   shell.frustumCulled=false;
   body.parent.add(shell);
   const hiddenPanel=new MeshStandardMaterial({visible:false});
-  const garmentGroups=[1,2,4,5,7,8,9,10,11];
+  const garmentGroups=[1,2,4,5];
   const lift=new Float32Array(position.count);
   const normals=geometry.attributes.normal;
   const clothPositions=cloth.attributes.position;
   let shownSkirt;
-  return function applyOutfit(value, previewStyle='') {
-    const clothing = previewStyle ? restoreClothing(null,'field')
-      : typeof value === 'string' ? restoreClothing(null, value) : restoreClothing(value);
-    const id = [...clothingSlots,'dress'].map(slot => clothing[slot]).concat(previewStyle).join('/');
+  return function applyOutfit(value) {
+    const clothing = typeof value === 'string' ? restoreClothing(null, value) : restoreClothing(value);
+    const id = [...clothingSlots,'dress'].map(slot => clothing[slot]).join('/');
     if (id === active) return;
-    const groups = Array.from({length: previewStyle?12:7}, () => []);
+    const groups = Array.from({length: 7}, () => []);
     triangles.forEach(([x, y, z, shoulderX, legX], index) => {
-      const group = previewPanel(previewStyle,x,y,z,shoulderX,fit) ??
-        materialIndex(clothing, x, y, z, shoulderX, legX, sleeves);
+      const group = materialIndex(clothing, x, y, z, shoulderX, legX, sleeves);
       groups[group].push(original[index * 3], original[index * 3 + 1], original[index * 3 + 2]);
     });
     geometry.clearGroups();
@@ -232,21 +179,6 @@ export function fitWardrobe(root, design) {
       return new MeshStandardMaterial({color,roughness:shine?(index===2?.30:.46):.88,
         map,bumpMap:map,bumpScale:kind==='satin'?.0005:.0012});
     });
-    if(previewStyle){
-      const woodland=previewStyle==='woodland';
-      if(woodland){
-        panels[0].map=previewCamo;
-        panels[1].map=previewCamo;
-      }
-      const trim=woodland?previewCamo:fabric('ripstop');
-      panels.push(
-        new MeshStandardMaterial({color:woodland?0xd8d3b6:0x4a4e3f,map:trim,roughness:woodland?.94:.70,bumpMap:trim,bumpScale:.0015}),
-        new MeshStandardMaterial({color:woodland?0xa6ab88:0x33372b,map:trim,roughness:.9}),
-        new MeshStandardMaterial({color:0x292d28,map:fabric('leather'),roughness:.87}),
-        new MeshStandardMaterial({color:0x45493d,map:trim,roughness:.91}),
-        new MeshStandardMaterial({color:0x2c302b,map:fabric('rubber'),roughness:.78}),
-      );
-    }
     body.material = [skin,...panels.map((panel,index)=>garmentGroups.includes(index+1)?hiddenPanel:panel)];
     shell.material=[hiddenPanel,...panels];
     cloth.clearGroups();
@@ -257,13 +189,6 @@ export function fitWardrobe(root, design) {
       const index=group.materialIndex;
       if(!garmentGroups.includes(index))continue;
       cloth.addGroup(group.start,group.count,index);
-      if(index>=7){
-        for(const i of groups[index]){
-          const x=Math.abs(position.getX(i))/stature,y=position.getY(i)/stature;
-          lift[i]=Math.max(lift[i],previewLift(index,x,y,fit)*stature);
-        }
-        continue;
-      }
       const topLayer=index===1||index===4;
       const style=topLayer?clothing.top:clothing.bottom;
       for(const i of groups[index]){

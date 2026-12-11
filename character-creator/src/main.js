@@ -1,5 +1,5 @@
 import './style.css';
-import {clothingChoices, clothingSlots, equipmentPreviewStyle, fitWardrobe, outfits, restoreClothing} from './outfits.js';
+import {clothingChoices, clothingSlots, fitWardrobe, outfits, restoreClothing} from './outfits.js';
 import {accessoryOptions, fitAccessories, restoreAccessories} from './accessories.js';
 import {dresses,skirtStyles} from './skirts.js';
 import {fitHeels} from './heels.js';
@@ -9,10 +9,11 @@ import {blendNeckSkin} from './neck-blend.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import modelVersions from './model-versions.generated.json';
-import {movementNames,propNames as props} from '../retarget-movement.mjs';
+import {movementNames,propNames} from '../retarget-movement.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const $=id=>document.getElementById(id);
+const props=propNames.filter(name=>name!=='Rifle'&&name!=='MK4');
 const equipmentOptions=['None','Field pack',...props];
 const characters={
   field:{label:'624700b7 · Slim athletic · 175 cm',file:'624700b7-female-animations.glb',height:1.75,shoulders:1,pelvis:1},
@@ -282,8 +283,8 @@ function applyWardrobe(){
   invalidatePreview();
   wardrobeOptions();
   if(current?.character!==state.character)return;
-  current.applyOutfit(state.clothing,current.previewStyle);
-  current.applyAccessories(state.accessories,current.previewStyle);
+  current.applyOutfit(state.clothing);
+  current.applyAccessories(state.accessories);
   current.heels.select(state.clothing.footwear);
   if(current.heelMode!==wearingHeels()){
     current.heelMode=wearingHeels();
@@ -301,13 +302,11 @@ function play(name,once=false){
   if(!current)return;
   current.heels.restore();
   const clip=current.data.animations.find(a=>a.name===name);
-  const previewStyle=clip?equipmentPreviewStyle(name):'';
-  if(previewStyle&&previewStyle!==current.previewStyle&&!paused){
+  const cinematicPose=clip&&/^(?:(?:MP5|Sniper)-Standing|Sniper-Prone)-(?:Hold|Fire)$/.test(name)&&name.split('-')[1];
+  if(cinematicPose&&cinematicPose!==current.cinematicPose&&!paused){
     renderer.domElement.animate({opacity:[.5,1]},{duration:180,easing:'ease-out'});
   }
-  current.previewStyle=previewStyle;
-  current.applyOutfit(state.clothing,previewStyle);
-  current.applyAccessories(state.accessories,previewStyle);
+  current.cinematicPose=cinematicPose;
   const previous=current.previewAction;
   const returningToHold=clip&&name.endsWith('-Hold')&&previous?.paused&&
     previous.getClip().name===name.replace(/-Hold$/,'-Fire');
@@ -316,7 +315,7 @@ function play(name,once=false){
   if(clip){
     const action=current.mixer.clipAction(clip).reset();
     action.clampWhenFinished=once;action.setLoop(once?T.LoopOnce:T.LoopRepeat,once?1:Infinity);
-    if(returningToHold)action.crossFadeFrom(previous,previewStyle ? .18 : .12,false);
+    if(returningToHold)action.crossFadeFrom(previous,cinematicPose ? .18 : .12,false);
     current.previewAction=action.play();
     current.mixer.update(0);
   }

@@ -5,7 +5,7 @@ import {AnimationMixer, Box3, LoopOnce, Vector3} from 'three';
 import {blendNeckSkin} from './src/neck-blend.js';
 import {isolateWardrobeItem} from './src/wardrobe-thumbnails.js';
 import {ConvexHull} from 'three/addons/math/ConvexHull.js';
-import {equipmentPreviewStyle, fitWardrobe, outfits, resolveOutfit, restoreClothing} from './src/outfits.js';
+import {fitWardrobe, outfits, resolveOutfit, restoreClothing} from './src/outfits.js';
 import {accessoryOptions, fitAccessories, restoreAccessories} from './src/accessories.js';
 import {dresses, separateBottoms, skirtStyles} from './src/skirts.js';
 import {fitHeels, sportShoes} from './src/heels.js';
@@ -357,36 +357,7 @@ function verifyWardrobe(root,body,design,mixer,clips){
   for(const [slot,choices] of Object.entries(accessoryOptions)){
     for(const option of Object.keys(choices))assert.equal(root.getObjectByName(slot+'-'+option).visible,false);
   }
-  const shell=root.getObjectByName('Fitted garment layers');
-  const modes=[
-    ...['Rifle','MP5','MK4','Sniper'].map(name=>[name+'-Standing-Hold','carrier',[7,8,9,10,11]]),
-    ['Sniper-Prone-Hold','woodland',[7,8]],
-  ];
-  for(const [name,style,panels] of modes){
-    assert.equal(equipmentPreviewStyle(name),style);
-    assert.equal(equipmentPreviewStyle(name.replace('Hold','Fire')),style);
-    outfit('trail',style);
-    accessories({},style);
-    assert.equal(root.getObjectByName('hat-preview-helmet').visible,style==='carrier');
-    const groups=shell.geometry.groups.filter(group=>group.materialIndex>=7);
-    assert.deepEqual(groups.map(group=>group.materialIndex),panels,name+' variant garment layers');
-    assert(groups.every(group=>group.count>0&&shell.material[group.materialIndex].map),name+' preview PBR fabric');
-    assert.equal(shell.skeleton,body.skeleton,name+' skinned to the character');
-    const clip=clips.find(clip=>clip.name===name);
-    if(clip){
-      mixer.clipAction(clip).play();
-      mixer.update(clip.duration*.5);
-      const point=shell.getVertexPosition(shell.geometry.index.getX(groups[0].start),new Vector3());
-      assert(point.toArray().every(Number.isFinite),name+' posed garment position');
-      mixer.stopAllAction();
-    }
-  }
-  assert.equal(equipmentPreviewStyle('MK4-Prone-Hold'),'');
-  assert.equal(equipmentPreviewStyle('Sniper-Kneeling-Hold'),'');
-  accessories({});
-  assert.equal(root.getObjectByName('hat-preview-helmet').visible,false);
   outfit('trail');
-  assert(shell.geometry.groups.every(group=>group.materialIndex<7),'regular wardrobe restored');
   for(const id of Object.keys(skirtStyles))assert.equal(root.getObjectByName(id).visible,false);
   assert.deepEqual(body.geometry.index.array.slice().sort(),vertexIds,'wardrobe preserves all triangle indices');
   mixer.stopAllAction();
