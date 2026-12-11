@@ -1,29 +1,49 @@
 import './style.css';
+import {clothingChoices, clothingSlots, equipmentPreviewStyle, fitWardrobe, outfits, restoreClothing} from './outfits.js';
+import {accessoryOptions, fitAccessories, restoreAccessories} from './accessories.js';
+import {dresses,skirtStyles} from './skirts.js';
+import {fitHeels} from './heels.js';
+import {bindWardrobeGallery} from './wardrobe-gallery.js';
+import {captureIdlePose,createWardrobeThumbnails} from './wardrobe-thumbnails.js';
+import {blendNeckSkin} from './neck-blend.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import modelVersions from './model-versions.generated.json';
+import {movementNames,propNames as props} from '../retarget-movement.mjs';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const $=id=>document.getElementById(id);
-const props=['Pistol','Rifle','MP5','MK4','Sniper'];
 const equipmentOptions=['None','Field pack',...props];
+const characters={
+  field:{label:'624700b7 · Slim athletic · 175 cm',file:'624700b7-female-animations.glb',height:1.75,shoulders:1,pelvis:1},
+  '60171efe':{label:'60171efe · Athletic · 183 cm',file:'60171efe.glb',height:1.83,shoulders:1.16,pelvis:.99,eyewearLift:.015},
+  '894b7e6b':{label:'894b7e6b · Lean · 166 cm',file:'894b7e6b.glb',height:1.66,shoulders:.96,pelvis:.93,eyewearLift:.015},
+  '97861c5c':{label:'97861c5c · Stocky · 179 cm',file:'97861c5c.glb',height:1.79,shoulders:1.26,pelvis:1.10,eyewearLift:.015}
+};
+const availableEquipment=()=>equipmentOptions;
 const storage='character-studio.profile.v1';
-const defaults={name:'',outfit:'trail',equipment:'None'};
+const defaults={name:'',character:'field',clothing:restoreClothing(),accessories:restoreAccessories(),equipment:'None'};
 function restore(){
   try {
     const v=JSON.parse(localStorage.getItem(storage));
     if(!v||v.version!==1)return {...defaults};
-    const equipment=equipmentOptions.includes(v.equipment)?v.equipment:'None';
-    return {name:typeof v.name==='string'?v.name.trim().slice(0,32):'',outfit:v.outfit==='training'?'training':'trail',equipment};
+    const character=Object.hasOwn(characters,v.character)?v.character:'field';
+    const equipment=availableEquipment(character).includes(v.equipment)?v.equipment:'None';
+    return {name:typeof v.name==='string'?v.name.trim().slice(0,32):'',character,
+      clothing:restoreClothing(v.clothing,v.outfit),accessories:restoreAccessories(v.accessories),equipment};
   } catch{return {...defaults};}
 }
 let state=restore(), current=null, ticket=0, paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const preview=$('viewport');
+const compactScreen=matchMedia('(max-width: 760px)');
+let invalidatePreview=()=>{};
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(34,1,.04,60);
 let faceView=false;
+let drewModel=false;
 let renderer,controls;
 try{
   renderer=new T.WebGLRenderer({antialias:true,alpha:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+  renderer.setPixelRatio(Math.min(devicePixelRatio,compactScreen.matches?1:1.75));
   renderer.setClearColor(0,0);
   preview.append(renderer.domElement);
   controls=new OrbitControls(camera,renderer.domElement);
@@ -45,28 +65,60 @@ scene.add(...studioLights,...faceLights);
 const plinth = new T.Mesh(new T.CylinderGeometry(.63,.72,.09,60),new T.MeshStandardMaterial({color:0x394439,roughness:.83}));
 plinth.position.y=-.062;scene.add(plinth);
 const loader=new GLTFLoader();
-const modelUrl=file=>import.meta.env.BASE_URL+'models/'+file;
-const walkColors={trail:[0x294635,0x323a31,0x242a25],training:[0x344d71,0x252e41,0xc5c8b6]};
-function cloth(root,outfit){
-  const meshes=[];root.traverse(o=>{if(o.isSkinnedMesh)meshes.push(o);});
-  const body=meshes.sort((a,b)=>b.geometry.attributes.position.count-a.geometry.attributes.position.count)[0];
-  const original=body.geometry, geometry=original.clone(), pos=geometry.attributes.position;
-  const groups=[[],[],[],[]], training=outfit==='training';
-  for(let i=0;i<original.index.count;i+=3){
-    const k=[0,1,2].map(n=>original.index.getX(i+n));
-    const average=field=>k.reduce((s,v)=>s+pos[field](v),0)/3;
-    const y=average('getY'),x=Math.abs(average('getX'));
-    const shirtTop=training&&x<.16?1.45:1.49;
-    const group=y>.98&&y<shirtTop&&x<(training?.44:.60)?1:
-      y<1.075&&y>(training?.48:.105)&&x<.23?2:y<=.105&&x<.23?3:0;
-    groups[group].push(...k);
+function modelUrl(file,versioned=true){
+  const version=modelVersions[file];
+  if(versioned&&version&&import.meta.env.PROD)file=file.replace(/\.[^.]+$/,extension=>'.'+version+extension);
+  const url=new URL(import.meta.env.BASE_URL+'models/'+file,document.baseURI);
+  if(versioned&&version&&!import.meta.env.PROD)url.searchParams.set('v',version);
+  return url;
+}
+async function fetchCharacterModel(url,signal,cache,onProgress){
+  const response=await fetch(url,{signal,cache});
+  if(!response.ok)throw new Error(`Model request failed: ${response.status} (${url.pathname})`);
+  const length=Number(response.headers.get('Content-Length'));
+  let bytes;
+  if(length>0&&response.body&&!response.headers.get('Content-Encoding')&&onProgress){
+    const reader=response.body.getReader();
+    const output=new Uint8Array(length);
+    let used=0;
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      output.set(value,used);used+=value.length;
+      onProgress(Math.floor(used/length*100));
+    }
+    bytes=used===length?output.buffer:output.buffer.slice(0,used);
+  }else bytes=await response.arrayBuffer();
+  if(bytes.byteLength<12||new DataView(bytes).getUint32(0,false)!==0x676c5446){
+    throw new Error(`Expected a GLB model at ${url.pathname}`);
   }
-  geometry.clearGroups();
-  let cursor=0;
-  groups.forEach((indices,i)=>{geometry.addGroup(cursor,indices.length,i);cursor+=indices.length;});
-  geometry.setIndex(groups.flat());
-  body.geometry=geometry;
-  body.material=[Array.isArray(body.material)?body.material[0]:body.material,...walkColors[outfit].map(color=>new T.MeshStandardMaterial({color,roughness:.88}))];
+  return bytes;
+}
+let pendingCharacter;
+function loadCharacter(file){
+  if(pendingCharacter?.file===file)return pendingCharacter;
+  pendingCharacter?.controller.abort();
+  const controller=new AbortController();
+  const request={file,controller};
+  request.promise=(async()=>{
+    const url=modelUrl(file);
+    const progress=percent=>{
+      if(pendingCharacter===request&&percent!==request.progress){
+        request.progress=percent;
+        message(percent<100?`Loading character… ${percent}%`:'Preparing 3D preview…');
+      }
+    };
+    let bytes;
+    if(modelVersions[file]){
+      try{bytes=await fetchCharacterModel(url,controller.signal,'force-cache',progress);}
+      catch(error){if(controller.signal.aborted)throw error;}
+    }
+    bytes??=await fetchCharacterModel(modelUrl(file,false),controller.signal,'reload',progress);
+    if(controller.signal.aborted)throw controller.signal.reason;
+    return loader.parseAsync(bytes,new URL('.',url).href);
+  })().finally(()=>{if(pendingCharacter===request)pendingCharacter=null;});
+  pendingCharacter=request;
+  return request;
 }
 function fieldPackMount(root){
   const rig=root.getObjectByName('mixamorigSpine2')??root.getObjectByName('mixamorig:Spine2');
@@ -77,7 +129,35 @@ function fieldPackMount(root){
   return {rig,local};
 }
 function empty(o){
-  o.traverse(n=>{if(n.isMesh){n.geometry.dispose();for(const m of [n.material].flat())m.dispose();}});
+  const resources=new Set();
+  o.traverse(node=>{
+    if(!node.isMesh)return;
+    resources.add(node.geometry);
+    if(node.isSkinnedMesh)resources.add(node.skeleton);
+    const materials=Array.isArray(node.material)?node.material.flat(Infinity):[node.material];
+    for(const material of materials)resources.add(material);
+  });
+  for(const resource of resources){
+    if(typeof resource?.dispose==='function')resource.dispose();
+  }
+  releaseImages(ownedImages(o));
+}
+function ownedImages(root){
+  const textures=new Set();
+  root.traverse(node=>{
+    for(const material of [node.material].flat()){
+      for(const value of Object.values(material??{}))if(value?.isTexture&&!value.isDataTexture)textures.add(value);
+    }
+  });
+  return textures;
+}
+function releaseImages(textures){
+  const images=new Set();
+  for(const texture of textures){
+    texture.dispose();
+    if(texture.image?.close)images.add(texture.image);
+  }
+  for(const image of images)image.close();
 }
 function message(value,retry){
   const p=$('stage-status');p.textContent=value;
@@ -88,7 +168,7 @@ async function loadFieldPack(owner){
   message('Loading field pack…');
   let bag;
   try{
-    ({scene:bag}=await loader.loadAsync(modelUrl('field-pack.glb')));
+    ({scene:bag}=await loader.loadAsync(modelUrl('field-pack.glb').href));
     if(current!==owner||owner.ticket!==ticket){empty(bag);return;}
     if(!owner.packMount)throw Error('Field Agent is missing the pack mount');
     const {rig,local}=owner.packMount;
@@ -107,6 +187,7 @@ async function loadFieldPack(owner){
   }
 }
 function syncPack(){
+  invalidatePreview();
   const selected=state.equipment==='Field pack';
   if(current.pack)current.pack.visible=selected;
   if(current.ticket!==ticket)return;
@@ -115,39 +196,68 @@ function syncPack(){
   else if(current.packState==='loading')message('Loading field pack…');
   else if(current.packState==='error')message('Could not load the field pack.',()=>loadFieldPack(current));
 }
+function syncProp(canShow){
+  const owner=current;
+  const name=canShow&&props.includes(state.equipment)?state.equipment:null;
+  for(const [key,prop] of owner.props)prop.visible=key===name;
+  if(!name||owner.props.has(name)||owner.pendingProps.has(name))return;
+  owner.pendingProps.add(name);
+  const url=modelUrl(name.toLowerCase()+'.glb');
+  loader.loadAsync(url.href).then(({scene:prop})=>{
+    if(current!==owner||owner.ticket!==ticket){empty(prop);return;}
+    const mount=owner.character==='field'
+      ? owner.propMount.children.find(child=>child.name.replace(/[_ ]/g,'')===name+'Prop')
+      : owner.propMount;
+    if(!mount){empty(prop);throw new Error('Missing mount for '+name);}
+    mount.add(prop);
+    owner.props.set(name,prop);
+    prop.visible=!faceView&&!wearingHeels()&&state.equipment===name;
+    invalidatePreview();
+  }).catch(error=>{
+    if(current!==owner||owner.ticket!==ticket||state.equipment!==name)return;
+    console.error('Equipment preview failed to load',name,error);
+    message('Could not load equipment.',syncPlayback);
+  }).finally(()=>owner.pendingProps.delete(name));
+}
 function fill(select,opts,value){
   select.replaceChildren(...opts.map(([key,label])=>new Option(label,key)));
   if(opts.some(([key])=>key===value))select.value=value;
 }
 function movementOptions(){
   const names=current?.clips??[];
-  const choices=[['Idle','Idle']];
-  for(const [keys,label] of [[['Walk','Walk in place'],'Walk'],[['Run in place','Run'],'Run'],[['Swim breaststroke'],'Swim'],[['Tread water'],'Tread water']]){
-    const name=keys.find(k=>names.includes(k));if(name)choices.push([name,label]);
-  }
-  return choices;
+  return movementNames.filter(name=>name==='Idle'||(names.includes(name)&&(!wearingHeels()||name==='Walk')))
+    .map(name=>[name,({'Run in place':'Run','Swim breaststroke':'Swim'})[name]??name]);
 }
 function resetView(){
   $('full-view').setAttribute('aria-pressed',String(!faceView));
   $('face-view').setAttribute('aria-pressed',String(faceView));
   $('face-angle').hidden=!faceView;
+  $('angle-cycle').hidden=!faceView;
+  const toggleLabel=faceView?'Full body view':'Face view';
+  $('view-toggle').setAttribute('aria-label',toggleLabel);
+  $('view-toggle').title=toggleLabel;
+  $('view-toggle').querySelector('use').setAttribute('href',faceView?'#icon-person':'#icon-face');
+  $('angle-cycle').title='Face angle: '+$('face-angle').selectedOptions[0].textContent;
   preview.parentElement.classList.toggle('face-view',faceView);
   studioLights.forEach(light=>light.visible=!faceView);
   faceLights.forEach(light=>light.visible=faceView);
   if(!controls)return;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,compactScreen.matches&&!faceView?1:1.75));
   const tall=preview.clientHeight/Math.max(1,preview.clientWidth);
+  const stature=characters[state.character].height/1.75;
   controls.minDistance=faceView?.34:1.25;
   controls.maxDistance=faceView?1.5:7;
   if(faceView){
     const angle=T.MathUtils.degToRad(Number($('face-angle').value));
     const distance=.75*Math.max(1,tall);
-    controls.target.set(0,1.63,.015);
-    camera.position.set(Math.sin(angle)*distance,1.63,.015+Math.cos(angle)*distance);
+    controls.target.set(0,1.63*stature,.015);
+    camera.position.set(Math.sin(angle)*distance,1.63*stature,.015+Math.cos(angle)*distance);
   }else{
-    camera.position.set(2.38,.99,3.05+Math.max(0,tall-1)*1.15);
-    controls.target.set(0,.90,0);
+    camera.position.set(2.38*stature,.99*stature,(3.05+Math.max(0,tall-1)*1.15)*stature);
+    controls.target.set(0,.90*stature,0);
   }
   controls.enableDamping=false;controls.update();controls.enableDamping=true;
+  invalidatePreview();
 }
 function setFaceView(enabled){
   faceView=enabled;
@@ -156,82 +266,262 @@ function setFaceView(enabled){
   resetView();syncPlayback();
 }
 function options(){
-  $('outfit').value=state.outfit;
-  fill($('equipment'),equipmentOptions.map(k=>[k,k]),state.equipment);
-  const armed=props.includes(state.equipment);
+  $('avatar-label').textContent=characters[state.character].label;
+  wardrobeOptions();
+  fill($('equipment'),availableEquipment(state.character).map(k=>[k,k]),state.equipment);
+  $('equipment').disabled=wearingHeels();
+  const armed=props.includes(state.equipment)&&!wearingHeels();
   $('prop-controls').hidden=!armed;$('movement').hidden=armed;
+  $('heel-note').hidden=!wearingHeels();
   fill($('animation'),movementOptions(),$('animation').value);
 }
+function wardrobeOptions(){
+  refreshInventory();
+}
+function applyWardrobe(){
+  invalidatePreview();
+  wardrobeOptions();
+  if(current?.character!==state.character)return;
+  current.applyOutfit(state.clothing,current.previewStyle);
+  current.applyAccessories(state.accessories,current.previewStyle);
+  current.heels.select(state.clothing.footwear);
+  if(current.heelMode!==wearingHeels()){
+    current.heelMode=wearingHeels();
+    options();
+    syncPlayback();
+  }
+}
+$('reset-wardrobe').onclick=()=>{
+  state.clothing=restoreClothing();
+  state.accessories=restoreAccessories();
+  applyWardrobe();
+};
+function wearingHeels(){return state.clothing.footwear==='heels';}
 function play(name,once=false){
   if(!current)return;
+  current.heels.restore();
   const clip=current.data.animations.find(a=>a.name===name);
-  current.mixer.stopAllAction();
+  const previewStyle=clip?equipmentPreviewStyle(name):'';
+  if(previewStyle&&previewStyle!==current.previewStyle&&!paused){
+    renderer.domElement.animate({opacity:[.5,1]},{duration:180,easing:'ease-out'});
+  }
+  current.previewStyle=previewStyle;
+  current.applyOutfit(state.clothing,previewStyle);
+  current.applyAccessories(state.accessories,previewStyle);
+  const previous=current.previewAction;
+  const returningToHold=clip&&name.endsWith('-Hold')&&previous?.paused&&
+    previous.getClip().name===name.replace(/-Hold$/,'-Fire');
+  if(!returningToHold)current.mixer.stopAllAction();
+  current.previewAction=null;
   if(clip){
     const action=current.mixer.clipAction(clip).reset();
     action.clampWhenFinished=once;action.setLoop(once?T.LoopOnce:T.LoopRepeat,once?1:Infinity);
-    action.play();current.mixer.update(0);
+    if(returningToHold)action.crossFadeFrom(previous,previewStyle ? .18 : .12,false);
+    current.previewAction=action.play();
+    current.mixer.update(0);
   }
   $('clip-label').textContent=name;
+  invalidatePreview();
 }
 function syncPlayback(){
-  if(!current)return;
+  if(!current||current.character!==state.character)return;
   syncPack();
-  if(faceView){play('Neutral');return;}
-  const armed=props.includes(state.equipment);
-  play(armed?state.equipment+'-'+$('pose').value+'-Hold':$('animation').value||'Idle');
+  syncProp(!faceView&&!wearingHeels());
+  if(faceView){play(wearingHeels()?'Idle':'Neutral');return;}
+  const armed=props.includes(state.equipment)&&!wearingHeels();
+  const name=armed?state.equipment+'-'+$('pose').value+'-Hold':$('animation').value||'Idle';
+  play(name,name==='Lie down'||name==='Get up');
 }
 async function refresh(){
-  options();if(!renderer)return;
-  const key=++ticket, {outfit}=state;
+  options();
+  if(!renderer)return;
+  const key=++ticket, {character}=state;
+  const requestedAt=performance.now();
   message('Loading character…');
   $('fire').disabled=true;
   let data;
   try{
-    data=await loader.loadAsync(modelUrl('624700b7-female-animations.glb'));
+    const design=characters[character];
+    const request=loadCharacter(design.file);
+    request.ticket=key;
+    data=await request.promise;
     const root=data.scene;
-    if(key!==ticket){empty(root);return;}
-    cloth(root,outfit);
-    if(current){scene.remove(current.data.scene);current.mixer.stopAllAction();empty(current.data.scene);}
+    if(key!==ticket){if(request.ticket===key)empty(root);return;}
+    try{blendNeckSkin(root);}
+    catch(error){console.warn('Neck color matching skipped',error);}
+    const applyOutfit=fitWardrobe(root,design);
+    const applyAccessories=fitAccessories(root,design);
+    const heels=fitHeels(root,design);
+    const thumbnailPose=captureIdlePose(root,data.animations);
+    applyOutfit(state.clothing);
+    applyAccessories(state.accessories);
+    heels.select(state.clothing.footwear);
+    if(current){
+      const old=current.data.scene;
+      scene.remove(old);
+      current.mixer.stopAllAction();
+      current.mixer.uncacheRoot(old);
+      empty(old);
+    }
     const mixer=new T.AnimationMixer(root);
-    mixer.addEventListener('finished',()=>{if(current?.mixer===mixer)syncPlayback();});
-    current={data,mixer,clips:data.animations.map(a=>a.name),ticket:key,pack:null,packState:'idle',packMount:fieldPackMount(root)};
+    mixer.addEventListener('finished',({action})=>{
+      if(current?.mixer!==mixer)return;
+      const next=({'Lie down':'Sleep','Get up':'Idle'})[action.getClip().name];
+      if(next)$('animation').value=next;
+      syncPlayback();
+    });
+    const propMount=root.getObjectByName('mixamorigRightHand');
+    current={data,mixer,character,applyOutfit,applyAccessories,heels,thumbnailPose,heelMode:wearingHeels(),clips:data.animations.map(a=>a.name),ticket:key,requestedAt,pack:null,packState:'idle',packMount:fieldPackMount(root),propMount,props:new Map(),pendingProps:new Set()};
     scene.add(root);message('');options();syncPlayback();$('fire').disabled=faceView;
-  }catch{
+    invalidatePreview();
+  }catch(error){
     if(data)empty(data.scene);
-    if(key===ticket)message('Could not load the preview.',refresh);
+    if(key===ticket){
+      console.error('Character preview failed to load',character,error);
+      message('Could not load the preview.',refresh);
+    }
   }
 }
 $('name').value=state.name;
-$('outfit').onchange=()=>{state.outfit=$('outfit').value;refresh();};
-$('equipment').onchange=()=>{state.equipment=$('equipment').value;options();syncPlayback();};
+fill($('character'),Object.entries(characters).map(([id,design])=>[id,design.label]),state.character);
+$('character').onchange=()=>{
+  state.character=$('character').value;
+  if(!availableEquipment(state.character).includes(state.equipment))state.equipment='None';
+  normalizeWardrobe();
+  resetView();refresh();
+};
+const presetIds=Object.keys(outfits);
+const menswear=['tailcoat','suit','jacket'];
+const womenswear=['aline-skirt','heels'];
+const hasDressSlot=()=>['field','894b7e6b'].includes(state.character);
+const availablePiece=id=>hasDressSlot()?!menswear.includes(id):!womenswear.includes(id);
+function normalizeWardrobe(){
+  if(!hasDressSlot())delete state.clothing.dress;
+  for(const slot of clothingSlots){
+    if(!availablePiece(state.clothing[slot]))state.clothing[slot]='trail';
+  }
+}
+function inventoryItems(slot){
+  if(slot==='equipment')return [['none','None'],...equipmentOptions.slice(1).map(name=>[name,name])];
+  if(slot==='outfit')return presetIds.filter(availablePiece).map(id=>[id,outfits[id].label]);
+  if(slot==='dress')return [['none','No dress'],...dresses.map(id=>[id,skirtStyles[id].label])];
+  if(Object.hasOwn(accessoryOptions,slot))return [['none','None'],...Object.entries(accessoryOptions[slot])];
+  return clothingChoices(slot).filter(([id])=>availablePiece(id));
+}
+function equippedItem(slot){
+  if(slot==='equipment')return state.equipment==='None'?'none':state.equipment;
+  if(slot==='outfit'){
+    const {top,bottom,footwear,dress}=state.clothing;
+    return !dress&&top===bottom&&bottom===footwear?top:null;
+  }
+  if(Object.hasOwn(accessoryOptions,slot))return state.accessories[slot];
+  return state.clothing[slot]??'none';
+}
+function equipItem(slot,id){
+  if(equippedItem(slot)===id)return;
+  if(slot==='equipment'){selectEquipment(id==='none'?'None':id);return;}
+  if(slot==='outfit')state.clothing=restoreClothing(null,id);
+  else if(slot==='dress'&&id==='none')delete state.clothing.dress;
+  else if(Object.hasOwn(accessoryOptions,slot))state.accessories[slot]=id;
+  else state.clothing[slot]=id;
+  applyWardrobe();
+}
+normalizeWardrobe();
+const refreshInventory=bindWardrobeGallery({
+  clothing:()=>['outfit','top','bottom','footwear',...(hasDressSlot()?['dress']:[])],
+  accessories:Object.keys(accessoryOptions),
+  items:inventoryItems,
+  equipped:equippedItem,
+  equip:equipItem,
+  blocked:(slot,id)=>{
+    if(slot==='equipment'&&id!=='none'&&wearingHeels())return 'Change footwear to equip this item.';
+    if(state.clothing.dress&&(slot==='top'||slot==='bottom'))return 'Remove the dress to change this piece.';
+    return '';
+  },
+  thumbnail:(slot,id)=>slot==='equipment'&&id!=='none'
+    ? import.meta.env.BASE_URL+'wardrobe-equipment/'+id.toLowerCase().replace(' ','-')+'.png'
+    : '',
+});
+function selectEquipment(name){
+  state.equipment=name;
+  options();
+  wardrobeOptions();
+  syncPlayback();
+}
+$('equipment').onchange=()=>selectEquipment($('equipment').value);
 $('animation').onchange=syncPlayback;$('pose').onchange=syncPlayback;
 $('fire').onclick=()=>{if(current&&props.includes(state.equipment)){paused=false;updateButton();play(state.equipment+'-'+$('pose').value+'-Fire',true);}};
-function updateButton(){$('play').textContent=paused?'Play':'Pause';$('play').setAttribute('aria-pressed',String(paused));}
-$('play').onclick=()=>{paused=!paused;updateButton();};$('reset').onclick=resetView;
+function updateButton(){
+  const label=paused?'Play':'Pause';
+  $('play').querySelector('.button-copy').textContent=label;
+  $('play').querySelector('use').setAttribute('href',paused?'#icon-play':'#icon-pause');
+  $('play').setAttribute('aria-label',label);
+  $('play').title=label;
+  $('play').setAttribute('aria-pressed',String(paused));
+}
+$('play').onclick=()=>{paused=!paused;updateButton();invalidatePreview();};$('reset').onclick=resetView;
 $('full-view').onclick=()=>setFaceView(false);
 $('face-view').onclick=()=>setFaceView(true);
 $('face-angle').onchange=resetView;
+$('view-toggle').onclick=()=>setFaceView(!faceView);
+$('angle-cycle').onclick=()=>{
+  const angle=$('face-angle');
+  angle.selectedIndex=(angle.selectedIndex+1)%angle.options.length;
+  resetView();
+};
 $('profile').onsubmit=e=>{
   e.preventDefault();const name=$('name').value.trim();
   if(!name){$('name').setCustomValidity('Enter a profile name.');$('name').reportValidity();return;}
   state.name=name;
-  try{localStorage.setItem(storage,JSON.stringify({version:1,character:'field',...state}));$('save-status').textContent='Profile saved';}
+  try{localStorage.setItem(storage,JSON.stringify({version:1,...state}));$('save-status').textContent='Profile saved';}
   catch{$('save-status').textContent='Browser storage unavailable';}
 };
 $('name').oninput=()=>{$('name').setCustomValidity('');};
 updateButton();
 if(renderer){
+  const renderThumbnails=createWardrobeThumbnails(renderer,scene,studioLights,faceLights,plinth,()=>invalidatePreview());
+  let frame=0,last=null;
+  invalidatePreview=()=>{
+    if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);
+  };
+  function draw(now){
+    frame=0;
+    if(document.hidden)return;
+    const dt=last===null?0:Math.min(.05,(now-last)/1000);
+    current?.heels.restore();
+    if(!paused)current?.mixer.update(dt);
+    const firstFrame=current&&!current.rendered;
+    const moreThumbnails=current?.rendered&&renderThumbnails(current,state);
+    current?.heels.apply(current.heelMode);
+    controls.update(dt);
+    renderer.render(scene,camera);
+    if(firstFrame){
+      const name=drewModel?'character-switch-to-frame':'character-navigation-to-frame';
+      performance.clearMeasures(name);
+      performance.measure(name,{start:drewModel?current.requestedAt:0,detail:current.character});
+      drewModel=true;
+    }
+    if(current)current.rendered=true;
+    if((current&&!paused)||firstFrame||moreThumbnails||frame){
+      last=now;
+      invalidatePreview();
+    }else last=null;
+  }
+  controls.addEventListener('change',invalidatePreview);
+  compactScreen.addEventListener('change',resetView);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      cancelAnimationFrame(frame);frame=0;last=null;
+    }else invalidatePreview();
+  });
+  new MutationObserver(invalidatePreview).observe($('wardrobe-panel'),{childList:true,subtree:true});
   new ResizeObserver(()=>{
     if(!preview.clientWidth||!preview.clientHeight)return;
     renderer.setSize(preview.clientWidth,preview.clientHeight);
     camera.aspect=preview.clientWidth/preview.clientHeight;camera.updateProjectionMatrix();
+    invalidatePreview();
   }).observe(preview);
-  resetView();let last=performance.now();
-  renderer.setAnimationLoop(now=>{
-    const dt=Math.min(.05,(now-last)/1000);last=now;
-    if(!paused)current?.mixer.update(dt);
-    controls.update();renderer.render(scene,camera);
-  });
+  resetView();
 }
 refresh();
 

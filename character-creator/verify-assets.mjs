@@ -2,19 +2,51 @@ import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {AnimationMixer, Box3, LoopOnce, Vector3} from 'three';
+import {blendNeckSkin} from './src/neck-blend.js';
+import {isolateWardrobeItem} from './src/wardrobe-thumbnails.js';
+import {ConvexHull} from 'three/addons/math/ConvexHull.js';
+import {equipmentPreviewStyle, fitWardrobe, outfits, resolveOutfit, restoreClothing} from './src/outfits.js';
+import {accessoryOptions, fitAccessories, restoreAccessories} from './src/accessories.js';
+import {dresses, separateBottoms, skirtStyles} from './src/skirts.js';
+import {fitHeels, sportShoes} from './src/heels.js';
+import {movementNames,propNames} from './retarget-movement.mjs';
 
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async()=>({width:1,height:1});
+assert.equal(resolveOutfit('training'),'training');
+assert.equal(resolveOutfit('tracksuit'),'tracksuit');
+assert.equal(resolveOutfit('missing'),'trail');
+assert.deepEqual(restoreClothing(null,'training'),{top:'training',bottom:'training',footwear:'training'});
+assert.deepEqual(restoreClothing({top:'christmas',bottom:'party-skirt',footwear:'field'}),
+  {top:'christmas',bottom:'party-skirt',footwear:'field'});
+assert.deepEqual(restoreClothing({top:'casual',bottom:'missing',footwear:'workwear'}),{top:'casual',bottom:'trail',footwear:'workwear'});
+assert.equal(restoreAccessories({hat:'missing',wrist:'watch'}).wrist,'watch');
+assert.equal(restoreAccessories({hat:'missing'}).hat,'none');
 const loader=new GLTFLoader();
 async function load(file){
-  const data=await fs.readFile(new URL('./public/models/'+file,import.meta.url));
+  const data=await fs.readFile(file instanceof URL?file:new URL('./public/models/'+file,import.meta.url));
   return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
 }
 const field=await load('624700b7-female-animations.glb');
 const fieldFile='624700b7-female-animations.glb';
 const master=await fs.readFile(new URL('../624700b7-animations/'+fieldFile,import.meta.url));
 const browserAsset=await fs.readFile(new URL('./public/models/'+fieldFile,import.meta.url));
-assert(master.equals(browserAsset),'Character Creator must use the canonical 624700b7 GLB');
+const glbJson=b=>JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));
+assert.deepEqual(glbJson(browserAsset).animations,glbJson(master).animations,
+  'Field Agent retains all canonical animation channels');
+function bodyPositions(file,name){
+  const json=glbJson(file);
+  const node=json.nodes.find(entry=>entry.name===name);
+  const accessor=json.accessors[json.meshes[node.mesh].primitives[0].attributes.POSITION];
+  const view=json.bufferViews[accessor.bufferView];
+  const start=28+file.readUInt32LE(12)+(view.byteOffset??0)+(accessor.byteOffset??0);
+  return file.subarray(start,start+accessor.count*12);
+}
+{
+  const donor=await fs.readFile(new URL('../HumanModels/624700b7/624700b7.glb',import.meta.url));
+  assert(bodyPositions(browserAsset,'Continuous body').equals(bodyPositions(donor,'Torso')),
+    'Field Agent uses the latest body positions');
+}
 const head=field.scene.getObjectByName('Head');
 const faceMeshes=[];
 head.traverse(mesh=>{if(mesh.morphTargetDictionary)faceMeshes.push(mesh);});
@@ -54,7 +86,9 @@ for(const name of props){
   assert(mounted,name+' mount');
   const signatures=meshSignatures(standalone.scene);
   assert(signatures.length>=3,name+' standalone materials');
-  assert.deepEqual(signatures,meshSignatures(mounted),name+' embedded model');
+  const lazy=await load(name.toLowerCase()+'.glb');
+  assert.deepEqual(meshSignatures(lazy.scene),signatures,name+' deferred model retains materials and geometry');
+  assert.deepEqual(meshSignatures(mounted),[],name+' mesh is deferred in the web preview');
 }
 const mixer=new AnimationMixer(field.scene);
 const action=name=>mixer.clipAction(field.animations.find(x=>x.name===name));
@@ -122,6 +156,18 @@ for(const clip of ['Walk','Walk in place','Run in place']){
   }
 }
 console.log('Walk and Run shoulder width stays within 12 mm of Idle.');
+const wrists=['LeftHand','RightHand'].map(name=>field.scene.getObjectByName('mixamorig'+name) ??
+  field.scene.getObjectByName('mixamorig:'+name));
+assert(wrists.every(Boolean),'Walking grip checks require both wrist joints');
+for(const name of ['Walk','Walk in place']){
+  const walking=select(name);
+  for(let frame=0;frame<32;frame++){
+    const width=Math.abs(wrists[0].getWorldPosition(new Vector3()).x-wrists[1].getWorldPosition(new Vector3()).x);
+    assert(width<.575,name+' keeps both hands close to the sides');
+    mixer.update(walking.getClip().duration/32);
+  }
+}
+console.log('Walking wrist spread stays below 57.5 cm.');
 const ankles=['LeftFoot','RightFoot'].map(name=>field.scene.getObjectByName('mixamorig'+name) ??
   field.scene.getObjectByName('mixamorig:'+name));
 assert(ankles.every(Boolean),'Running stance requires both ankle joints');
@@ -147,4 +193,275 @@ assert.deepEqual([tail.morphTargetInfluences[0],bun.morphTargetInfluences[0]],[0
 select('Swim breaststroke');
 assert.deepEqual([tail.morphTargetInfluences[0],bun.morphTargetInfluences[0]],[1,0]);
 console.log('Reference ponytail and swim bun switch correctly.');
+
+function verifyWardrobe(root,body,design,mixer,clips){
+  globalThis.document={createElement:()=>({getContext:()=>({
+    drawImage(){},
+    getImageData(){return {data:new Uint8ClampedArray([174,126,97,255])};},
+  })})};
+  try{blendNeckSkin(root);}finally{delete globalThis.document;}
+  for(const mesh of [body,root.getObjectByName('Head')]){
+    assert(mesh.material.vertexColors&&mesh.geometry.attributes.color,'neck tint uses standard vertex colors');
+    assert(mesh.geometry.attributes.color.array.every(Number.isFinite),'neck tint contains finite colors');
+  }
+  const vertexIds=body.geometry.index.array.slice().sort();
+  const outfit=fitWardrobe(root,design);
+  const garment=root.getObjectByName('Fitted garment layers');
+  assert(garment?.isSkinnedMesh&&garment.skeleton===body.skeleton,'garment layers follow the body rig');
+  const accessories=fitAccessories(root,design);
+  outfit('trail');
+  accessories({eyewear:'clear'});
+  root.updateMatrixWorld(true);
+  const isolated=isolateWardrobeItem(root,'eyewear','clear',restoreClothing());
+  assert(!body.visible&&!root.getObjectByName('Head').visible&&
+    root.getObjectByName('eyewear-clear').children.every(mesh=>mesh.visible),'thumbnail shows eyewear alone');
+  assert(!isolated.bounds.isEmpty());
+  isolated.restore();
+  assert(body.visible&&root.getObjectByName('Head').visible,'thumbnail restores the live character');
+  accessories({});
+  const shoes=fitHeels(root,design);
+  for(const id of Object.keys(sportShoes)){
+    assert.equal(restoreClothing({footwear:id}).footwear,id,'sport shoe restores from profile');
+    outfit({top:'training',bottom:'training',footwear:id});
+    shoes.select(id);
+    const pair=[];
+    root.traverse(node=>{if(node.name.startsWith(id+'-'))pair.push(node);});
+    assert.equal(pair.length,2,id+' includes both shoes');
+    assert(pair.every(shoe=>shoe.parent.isBone&&shoe.visible&&shoe.children.length>=7),
+      id+' styled shoe geometry is mounted and visible');
+    for(const shoe of pair){
+      if(id==='adidas-trainer'){
+        const cap=shoe.getObjectByName('Fitted toe box');
+        assert(cap,'Terrace Sneaker has a fitted toe box');
+        const foot=shoe.parent;
+        const toe=foot.skeleton?.bones.find(bone=>bone.name===foot.name.replace(/Foot$/,'ToeBase'))
+          ??body.skeleton.bones.find(bone=>bone.name===foot.name.replace(/Foot$/,'ToeBase'));
+        root.updateMatrixWorld(true);
+        const fore=root.worldToLocal(toe.getWorldPosition(new Vector3()));
+        const side=root.worldToLocal(foot.getWorldPosition(new Vector3())).x;
+        const vertices=body.geometry.attributes.position;
+        const capVertices=cap.geometry.attributes.position;
+        const hull=new ConvexHull().setFromPoints(Array.from({length:capVertices.count},
+          (_,i)=>new Vector3().fromBufferAttribute(capVertices,i)));
+        let count=0;
+        for(let i=0;i<vertices.count;i++){
+          const vertex=new Vector3().fromBufferAttribute(vertices,i);
+          if(Math.sign(vertex.x)!==Math.sign(side)||vertex.y>=.081*design.height/1.75||
+             vertex.z<=fore.z-.020*design.height/1.75)continue;
+          count++;
+          const point=cap.worldToLocal(body.localToWorld(vertex));
+          assert(hull.faces.every(face=>face.distanceToPoint(point)<.00002),'Terrace toe box encloses the model toes');
+        }
+        assert(count>0,'Terrace toe fit tested against foot geometry');
+      }
+      const outline=shoe.children[1].geometry.attributes.position;
+      let front=0,back=0,span=0;
+      for(let i=0;i<outline.count;i++){
+        front=Math.max(front,outline.getZ(i));
+        back=Math.min(back,outline.getZ(i));
+        span=Math.max(span,Math.abs(outline.getX(i)));
+      }
+      for(let i=0;i<outline.count;i++){
+        if(outline.getZ(i)>front*.96||outline.getZ(i)<back*.96){
+          assert(Math.abs(outline.getX(i))<span*.35,id+' has rounded toes and heels');
+        }
+      }
+    }
+  }
+  root.updateMatrixWorld(true);
+  const head=root.getObjectByName('Head');
+  head.geometry.computeBoundingBox();
+  const {min,max}=head.geometry.boundingBox;
+  const oldLensZ=max.z+.006*design.height/1.75;
+  const waistVertices=body.geometry.attributes.position;
+  const stature=design.height/1.75;
+  let waistWidth=0;
+  for(let i=0;i<waistVertices.count;i++){
+    if(Math.abs(waistVertices.getY(i)-1.037*stature)<.010*stature&&Math.abs(waistVertices.getX(i))<.21*stature){
+      waistWidth=Math.max(waistWidth,Math.abs(waistVertices.getX(i)));
+    }
+  }
+  for(const id of Object.keys(accessoryOptions.belt)){
+    const band=root.getObjectByName('belt-'+id).children[0].geometry;
+    band.computeBoundingBox();
+    const box=band.boundingBox;
+    assert(box.max.y-box.min.y<.016*stature,id+' slim belt band');
+    assert(waistWidth>0&&Math.abs(box.max.x-waistWidth)<.016*stature,id+' follows torso width');
+  }
+  for(const name of ['clear','shades']){
+    const frame=root.getObjectByName('eyewear-'+name);
+    const point=root.worldToLocal(frame.getWorldPosition(new Vector3()));
+    assert(oldLensZ-point.z>.006,'glasses stay close to the head');
+    assert(Math.abs(point.y-(max.y-.145*design.height/1.75+(design.eyewearLift??0)))<1e-6,
+      'glasses use the character-specific eye height');
+  }
+  for(const name of ['cap','beanie']){
+    const dome=root.getObjectByName('hat-'+name).children[0];
+    assert(dome.scale.x<(max.x-min.x)*.63&&dome.scale.z<(max.z-min.z)*.645,
+      'hat crown is smaller than the original fit');
+  }
+  const bone=body.skeleton.bones.find(entry=>entry.name.endsWith('LeftForeArm'));
+  for(const name of ['Idle','Walk','Run in place']){
+    mixer.stopAllAction();
+    const clip=clips.find(entry=>entry.name===name);
+    const action=mixer.clipAction(clip).play();
+    mixer.update(clip.duration*.34);
+    root.updateMatrixWorld(true);
+    const before=bone.getWorldPosition(new Vector3());
+    const time=action.time;
+    for(const id of Object.keys(outfits)){
+      outfit(id);
+      assert.equal(action.time,time);
+      assert(garment.material[1].map&&garment.geometry.groups.some(group=>group.materialIndex===1),
+        id+' textured shell renders');
+      assert(bone.getWorldPosition(new Vector3()).equals(before));
+      assert([1,2,3].every(slot=>body.geometry.groups.some(group=>group.materialIndex===slot&&group.count>0)),
+        id+' top, bottom and footwear render');
+    }
+    outfit({top:'street',bottom:'training',footwear:'workwear'});
+    assert.equal(action.time,time);
+    for(const id of Object.keys(skirtStyles)){
+      outfit({top:id==='tailcoat'?'tailcoat':'ballroom',bottom:separateBottoms.includes(id)?id:'ballroom',
+        dress:dresses.includes(id)?id:undefined,footwear:'party'});
+      const skirt=root.getObjectByName(id);
+      assert(skirt?.visible&&skirt.isSkinnedMesh&&skirt.skeleton===body.skeleton,id+' rigged skirt');
+      root.updateMatrixWorld(true);
+      const tip=skirt.getVertexPosition(skirt.geometry.attributes.position.count-12,new Vector3());
+      assert([tip.x,tip.y,tip.z].every(Number.isFinite),id+' skinned preview frame');
+      for(const other of Object.keys(skirtStyles)){
+        if(other!==id)assert(!root.getObjectByName(other)?.visible);
+      }
+      assert.equal(action.time,time,id+' preserves playback');
+    }
+    shoes.select('workwear');
+    if(name!=='Run in place'){
+      shoes.select('heels');
+      const y=root.position.y;
+      shoes.apply(true);
+      assert(Number.isFinite(root.position.y),'finite heel ground correction');
+      shoes.restore();
+      assert.equal(root.position.y,y,'heel correction restores the root');
+      shoes.apply(false);
+    }
+    for(const [slot,choices] of Object.entries(accessoryOptions)){
+      for(const option of Object.keys(choices)){
+        accessories({[slot]:option});
+        const attached=root.getObjectByName(slot+'-'+option);
+        assert(attached?.visible&&attached.parent.isBone);
+        assert.equal(action.time,time);
+        assert(bone.getWorldPosition(new Vector3()).equals(before));
+      }
+    }
+  }
+  accessories({});
+  for(const [slot,choices] of Object.entries(accessoryOptions)){
+    for(const option of Object.keys(choices))assert.equal(root.getObjectByName(slot+'-'+option).visible,false);
+  }
+  const shell=root.getObjectByName('Fitted garment layers');
+  const modes=[
+    ...['Rifle','MP5','MK4','Sniper'].map(name=>[name+'-Standing-Hold','carrier',[7,8,9,10,11]]),
+    ['Sniper-Prone-Hold','woodland',[7,8]],
+  ];
+  for(const [name,style,panels] of modes){
+    assert.equal(equipmentPreviewStyle(name),style);
+    assert.equal(equipmentPreviewStyle(name.replace('Hold','Fire')),style);
+    outfit('trail',style);
+    accessories({},style);
+    assert.equal(root.getObjectByName('hat-preview-helmet').visible,style==='carrier');
+    const groups=shell.geometry.groups.filter(group=>group.materialIndex>=7);
+    assert.deepEqual(groups.map(group=>group.materialIndex),panels,name+' variant garment layers');
+    assert(groups.every(group=>group.count>0&&shell.material[group.materialIndex].map),name+' preview PBR fabric');
+    assert.equal(shell.skeleton,body.skeleton,name+' skinned to the character');
+    const clip=clips.find(clip=>clip.name===name);
+    if(clip){
+      mixer.clipAction(clip).play();
+      mixer.update(clip.duration*.5);
+      const point=shell.getVertexPosition(shell.geometry.index.getX(groups[0].start),new Vector3());
+      assert(point.toArray().every(Number.isFinite),name+' posed garment position');
+      mixer.stopAllAction();
+    }
+  }
+  assert.equal(equipmentPreviewStyle('MK4-Prone-Hold'),'');
+  assert.equal(equipmentPreviewStyle('Sniper-Kneeling-Hold'),'');
+  accessories({});
+  assert.equal(root.getObjectByName('hat-preview-helmet').visible,false);
+  outfit('trail');
+  assert(shell.geometry.groups.every(group=>group.materialIndex<7),'regular wardrobe restored');
+  for(const id of Object.keys(skirtStyles))assert.equal(root.getObjectByName(id).visible,false);
+  assert.deepEqual(body.geometry.index.array.slice().sort(),vertexIds,'wardrobe preserves all triangle indices');
+  mixer.stopAllAction();
+}
+for(const [id,height,weight,shoulders,pelvis] of [
+  ['60171efe',1.83,81,1.16,.99],['624700b7',1.75,62,1,1],
+  ['894b7e6b',1.66,57,.96,.93],['97861c5c',1.79,93,1.26,1.10],
+]){
+  if(id!=='624700b7'){
+    const latest=await fs.readFile(new URL('../HumanModels/'+id+'/'+id+'.glb',import.meta.url));
+    const preview=await fs.readFile(new URL('./public/models/'+id+'.glb',import.meta.url));
+    assert(bodyPositions(latest,'Torso').equals(bodyPositions(preview,'Torso')),id+' preview uses the latest body');
+  }
+  const file=new URL('../HumanModels/'+id+'/'+id+'.glb',import.meta.url);
+  const created=await load(file);
+  assert.deepEqual(created.animations.map(clip=>clip.name).sort(),['Idle','Run in place','Walk']);
+  if(id!=='624700b7'){
+    const web=await load(id+'.glb');
+    const equipment=field.animations.filter(clip=>propNames.some(prop=>clip.name.startsWith(prop+'-')));
+    assert.deepEqual(web.animations.map(clip=>clip.name),[...movementNames,...equipment.map(clip=>clip.name)]);
+    assert(web.scene.getObjectByName('mixamorigRightHand'),id+' prop mount');
+    assert(web.scene.getObjectByName('mixamorigSpine2'),id+' pack mount');
+    const mixer=new AnimationMixer(web.scene);
+    for(const clip of web.animations){
+      assert(Math.abs(clip.duration-field.animations.find(item=>item.name===clip.name).duration)<.001,clip.name);
+      mixer.clipAction(clip).play();
+      mixer.setTime(clip.duration/2);
+      assert(clip.tracks.every(track=>track.values.every(Number.isFinite)),clip.name);
+      mixer.stopAllAction();
+    }
+  }
+  const body=created.scene.getObjectByName('Torso');
+  assert(body?.isSkinnedMesh&&body.geometry.index,id+' indexed skinned body');
+  if(id==='894b7e6b'){
+    const position=body.geometry.attributes.position;
+    for(const name of ['ChestSupine','ChestMotion']){
+      const target=body.geometry.morphAttributes.position[body.morphTargetDictionary[name]];
+      assert(target,id+' '+name+' morph exists');
+      for(let i=0;i<position.count;i++){
+        if(position.getY(i)>1.42){
+          assert(Math.hypot(target.getX(i),target.getY(i),target.getZ(i))<1e-5,
+            id+' '+name+' leaves the neck stationary relative to its bones');
+        }
+      }
+    }
+  }
+  const mesh=created.scene.getObjectByName('Head');
+  assert(mesh?.material.map,id+' portrait atlas');
+  assert.deepEqual(Object.keys(mesh.morphTargetDictionary),['BlinkLeft','BlinkRight','JawOpen','Smile']);
+  let spec, triangles=0;
+  created.scene.traverse(node=>{
+    if(node.userData.character_id===id)spec=node.userData;
+    if(node.isMesh)triangles+=(node.geometry.index?.count??node.geometry.attributes.position.count)/3;
+  });
+  assert.equal(spec?.design_weight_kg,weight);
+  assert.equal(spec?.height_m,height);
+  assert(triangles>=50000&&triangles<=150000,id+' triangle budget');
+  const extents=new Box3().setFromObject(created.scene);
+  assert(Math.abs(extents.min.y)<.04&&Math.abs(extents.max.y-height)<.035,id+' height and ground origin');
+  const localMixer=new AnimationMixer(created.scene);
+  const foot=created.scene.getObjectByName('mixamorigLeftFoot')??created.scene.getObjectByName('mixamorig:LeftFoot');
+  assert(foot,id+' foot joint');
+  for(const clip of created.animations){
+    localMixer.stopAllAction();
+    localMixer.clipAction(clip).play();
+    localMixer.update(0);
+    const start=foot.getWorldPosition(new Vector3());
+    if(clip.name==='Idle')continue;
+    localMixer.update(clip.duration*.31);
+    assert(foot.getWorldPosition(new Vector3()).distanceTo(start)>.003,id+' '+clip.name+' moves the rig');
+  }
+  localMixer.stopAllAction();
+  const preview=id==='624700b7'?field:created;
+  const previewBody=id==='624700b7'?preview.scene.getObjectByName('Continuous_body'):body;
+  verifyWardrobe(preview.scene,previewBody,{height,shoulders,pelvis,eyewearLift:id==='624700b7'?0:.015},new AnimationMixer(preview.scene),preview.animations);
+  console.log(id+' portrait, morphology, scale, locomotion, and outfits verified');
+}
 

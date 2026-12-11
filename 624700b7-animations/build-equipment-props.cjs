@@ -1,114 +1,33 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const equipmentTextures = require('./equipment-textures.cjs');
+const { Quaternion } = require('../character-creator/node_modules/three');
 
 const [source, output, directory] = process.argv.slice(2);
 if (!directory || path.resolve(source) === path.resolve(output)) {
   throw Error('Usage: node build-equipment-props.cjs source.glb candidate.glb props-directory');
 }
 
-// Local dimensions follow the four existing hand mounts. Each piece is a
-// closed, solid visual shell with a chamfered silhouette.
-const designs = {
-  Pistol: { color: [.083, .092, .103], parts: [
-    [.079, .035, .133, .033, .034, .006, 'shell'],
-    [.046, .004, .032, .056, .027, .005, 'grip', .27],
-    [.095, .020, .075, .012, .026, 0, 'grip'],
-    [.147, .034, .023, .038, .036, .005, 'tip'],
-    [.041, -.023, .029, .006, .029, 0, 'trim'],
-    [.075, -.010, .031, .006, .013, 0, 'grip'],
-    [.091, .001, .007, .026, .014, 0, 'grip'],
-    [.065, .054, .050, .006, .028, 0, 'trim'],
-  ] },
-  Rifle: { color: [.19, .16, .105], parts: [
-    [.123, .049, .149, .054, .053, .008, 'shell'],
-    [.247, .050, .116, .029, .037, .006, 'trim'],
-    [.020, .048, .081, .048, .049, .012, 'grip'],
-    [.047, .001, .040, .063, .035, .006, 'grip', .24],
-    [.313, .050, .032, .029, .041, .006, 'tip'],
-    [.158, .073, .056, .009, .026, 0, 'trim'],
-  ] },
-  MP5: { color: [.059, .065, .070], parts: [
-    [.106, .056, .164, .042, .058, .008, 'shell'],
-    [.203, .043, .061, .040, .053, .007, 'trim'],
-    [.045, .003, .036, .065, .035, .006, 'grip', .20],
-    [.092, .009, .039, .058, .029, .008, 'grip', -.20],
-    [.249, .047, .035, .036, .058, .007, 'tip'],
-    [.131, .076, .072, .007, .023, 0, 'trim'],
-  ] },
-  MK4: { color: [.115, .138, .112], parts: [
-    [.104, .055, .176, .064, .053, .009, 'shell'],
-    [.265, .054, .155, .044, .042, .008, 'trim'],
-    [.049, .002, .042, .074, .033, .007, 'grip', .26],
-    [-.035, .046, .106, .048, .035, 0, 'shell', .19],
-    [.352, .054, .024, .025, .024, .009, 'tip'],
-    [.131, .008, .042, .048, .032, 0, 'grip', -.22],
-  ] },
-  Sniper: { color: [.112, .127, .088], parts: [
-    [.148, .056, .298, .063, .053, .011, 'shell'],
-    [.380, .054, .276, .025, .026, .008, 'trim', 0, 'round'],
-    [.528, .054, .028, .029, .030, .009, 'tip', 0, 'round'],
-    [.043, .003, .036, .064, .034, .005, 'grip', .18],
-    [-.059, .047, .154, .071, .041, .020, 'grip', .38],
-    [.123, .095, .088, .030, .023, 0, 'trim'],
-    [.134, .125, .174, .042, .041, .008, 'trim', 0, 'optic'],
-  ] },
-};
+const designs = require('./equipment-shells.cjs');
 
 function meshData(design) {
   const batches = new Map();
-  for (const [y, z, depth, height, width, corner, surface, lean = 0, profile] of design.parts) {
+  design.sculpt(surface => {
     if (!batches.has(surface)) batches.set(surface, []);
-    const output = batches.get(surface);
-    const a = depth / 2, b = height / 2, x = width / 2;
-    if (profile) {
-      const ring = (sign, scale) => Array.from({length:8}, (_, i) => {
-        const angle = i * Math.PI / 4;
-        return [x * scale * Math.sin(angle), y + sign * a, z + b * scale * Math.cos(angle)];
-      });
-      const rear = ring(-1, profile === 'optic' ? .80 : 1);
-      const front = ring(1, profile === 'optic' ? 1 : .81);
-      let caps = output;
-      if (profile === 'optic') {
-        if (!batches.has('glass')) batches.set('glass', []);
-        caps = batches.get('glass');
-      }
-      for (let i = 1; i < 7; i++) caps.push(rear[0], rear[i + 1], rear[i], front[0], front[i], front[i + 1]);
-      for (let i = 0; i < 8; i++) {
-        const j = (i + 1) % 8;
-        output.push(rear[i], rear[j], front[j], rear[i], front[j], front[i]);
-      }
-      continue;
-    }
-    const outline = corner
-      ? [[-a + corner, -b], [a - corner, -b], [a, -b + corner], [a, b - corner],
-        [a - corner, b], [-a + corner, b], [-a, b - corner], [-a, -b + corner]]
-      : [[-a, -b], [a, -b], [a, b], [-a, b]];
-    const side = sign => outline.map(([dy, dz]) => [sign * x, y + dy + dz * lean, z + dz]);
-    const left = side(-1), right = side(1);
-    const bevel = surface === 'shell' ? Math.min(.0025, x / 3, corner / 2) : 0;
-    const inset = ring => ring.map(([px, py, pz]) => [
-      px, y + (py - y) * (1 - bevel / a), z + (pz - z) * (1 - bevel / b),
-    ]);
-    const leftFace = inset(left), rightFace = inset(right);
-    for (let i = 1; i < outline.length - 1; i++) {
-      output.push(leftFace[0], leftFace[i + 1], leftFace[i], rightFace[0], rightFace[i], rightFace[i + 1]);
-    }
-    const rings = bevel ? [
-      leftFace, left.map(([px, py, pz]) => [px + bevel, py, pz]),
-      right.map(([px, py, pz]) => [px - bevel, py, pz]), rightFace,
-    ] : [left, right];
-    for (let ring = 1; ring < rings.length; ring++) {
-      const from = rings[ring - 1], to = rings[ring];
-      for (let i = 0; i < outline.length; i++) {
-        const j = (i + 1) % outline.length;
-        output.push(from[i], from[j], to[j], from[i], to[j], to[i]);
-      }
+    return batches.get(surface);
+  });
+  if (design.silhouette) {
+    const {rear, front} = design.silhouette;
+    const frontBlendStart = .205;
+    // Rings may be shared by faces with different materials.
+    for (const point of new Set([...batches.values()].flat())) {
+      const y = point[1];
+      if (y < 0) point[1] = y * rear;
+      else if (y > frontBlendStart) point[1] = frontBlendStart + (y - frontBlendStart) * front;
     }
   }
   return batches;
 }
-
 function builder(g, original = Buffer.alloc(0)) {
   const chunks = [original];
   const finishes = new Map();
@@ -122,32 +41,60 @@ function builder(g, original = Buffer.alloc(0)) {
     length += padded.length;
     return g.bufferViews.push(view) - 1;
   }
-  function accessor(rows, position) {
+  function accessor(rows, position, target = 34962) {
     const width = rows[0].length;
     const data = Buffer.alloc(rows.length * width * 4);
     rows.forEach((row, i) => row.forEach((v, axis) => data.writeFloatLE(v, (i * width + axis) * 4)));
-    const entry = { bufferView: bufferView(data, 34962), componentType: 5126, count: rows.length, type: 'VEC' + width };
+    const entry = { bufferView: bufferView(data, target), componentType: 5126, count: rows.length, type: 'VEC' + width };
     if (position) {
       entry.min = [0, 1, 2].map(i => Math.min(...rows.map(row => row[i])));
       entry.max = [0, 1, 2].map(i => Math.max(...rows.map(row => row[i])));
     }
     return g.accessors.push(entry) - 1;
   }
-  function finish(grip) {
-    if (!finishes.has(grip)) {
+  function finish(surface) {
+    if (!finishes.has(surface)) {
       const maps = {};
-      for (const [name, data] of Object.entries(equipmentTextures(grip))) {
+      for (const [name, data] of Object.entries(equipmentTextures(surface))) {
         const source = (g.images ??= []).push({
-          name: (grip ? 'Molded polymer ' : 'Coated metal ') + name,
+          name: surface + ' ' + name,
           mimeType: 'image/png', bufferView: bufferView(data),
         }) - 1;
         maps[name] = { index: (g.textures ??= []).push({ source }) - 1 };
       }
-      finishes.set(grip, maps);
+      finishes.set(surface, maps);
     }
-    return finishes.get(grip);
+    return finishes.get(surface);
   }
   return {
+    polishPreviewHeads() {
+      const head = g.nodes.findIndex(node => node.name === 'mixamorig:Head');
+      for (const clip of g.animations ?? []) {
+        if (!/^(Pistol|Rifle|MP5|MK4|Sniper)-(Standing|Kneeling|Prone)-(Hold|Fire)$/.test(clip.name)) continue;
+        const channel = clip.channels.find(item => item.target.node === head && item.target.path === 'rotation');
+        if (!channel) continue;
+        const track = clip.samplers[channel.sampler];
+        const keys = g.accessors[track.output];
+        if (keys.type !== 'VEC4' || keys.componentType !== 5126 || keys.sparse ||
+            (track.interpolation && track.interpolation !== 'LINEAR')) continue;
+        const view = g.bufferViews[keys.bufferView];
+        if (clip.extras?.headMotionPolished) {
+          delete view.target;
+          continue;
+        }
+        const start = (view.byteOffset ?? 0) + (keys.byteOffset ?? 0);
+        const rows = Array.from({length:keys.count}, (_, index) =>
+          new Quaternion().fromArray(Array.from({length:4}, (_, axis) =>
+            original.readFloatLE(start + index * (view.byteStride ?? 16) + axis * 4))));
+        const eased = rows.map((rotation, index) => {
+          if (index === 0 || index === rows.length - 1) return rotation.toArray();
+          const midpoint = rows[index - 1].clone().slerp(rows[index + 1], .5);
+          return rotation.clone().slerp(midpoint, .28).normalize().toArray();
+        });
+        channel.sampler = clip.samplers.push({...track, output:accessor(eased, false, null)}) - 1;
+        clip.extras = {...clip.extras, headMotionPolished:true};
+      }
+    },
     mesh(name, design) {
       const tones = { shell: design.color, grip: [.048, .051, .054], trim: [.12, .132, .145],
         tip: [.31, .098, .028], glass: [.041, .125, .114] };
@@ -155,6 +102,7 @@ function builder(g, original = Buffer.alloc(0)) {
       for (const [surface, positions] of meshData(design)) {
         const normals = [];
         const uv = [];
+        const shared = new Map();
         for (let i = 0; i < positions.length; i += 3) {
           const [a, b, c] = positions.slice(i, i + 3);
           const [x, y, z] = b.map((v, axis) => v - a[axis]);
@@ -162,18 +110,34 @@ function builder(g, original = Buffer.alloc(0)) {
           const vector = [y * w - z * v, z * u - x * w, x * v - y * u];
           const normal = vector.map(value => value / Math.hypot(...vector));
           normals.push(normal, normal, normal);
+          for (const point of [a, b, c]) {
+            const key = point.join(',');
+            if (!shared.has(key)) shared.set(key, []);
+            const incident = shared.get(key);
+            if (!incident.some(n => n.reduce((dot, v, axis) => dot + v * normal[axis], 0) > .999999)) {
+              incident.push(normal);
+            }
+          }
           const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
           const plane = axis === 0 ? [1, 2] : axis === 1 ? [0, 2] : [1, 0];
           uv.push(...[a, b, c].map(point => plane.map(dim => point[dim] * 16)));
         }
-        const maps = finish(surface === 'grip');
+        const maps = finish(surface);
+        const softened = normals.map((normal, index) => {
+          const sum = [0, 0, 0];
+          for (const adjacent of shared.get(positions[index].join(','))) {
+            const dot = adjacent.reduce((value, component, axis) => value + component * normal[axis], 0);
+            if (dot > .94) adjacent.forEach((component, axis) => {sum[axis] += component;});
+          }
+          return sum.map(value => value / Math.hypot(...sum));
+        });
         const material = g.materials.push({ name: name + ' ' + surface, pbrMetallicRoughness: {
           baseColorFactor: [...tones[surface], 1], baseColorTexture: maps.color,
-          metallicRoughnessTexture: maps.finish, metallicFactor: surface === 'trim' ? .68 : .08,
-          roughnessFactor: surface === 'glass' ? .16 : surface === 'grip' ? .95 : .69,
-        }, normalTexture: { ...maps.normal, scale: surface === 'grip' ? .57 : .32 } }) - 1;
+          metallicRoughnessTexture: maps.finish, metallicFactor: {shell:.46, trim:.78}[surface] ?? 0,
+          roughnessFactor: {shell:.61, trim:.49, grip:.9, glass:.19, tip:.72}[surface],
+        }, normalTexture: { ...maps.normal, scale: {shell:.24, trim:.15, grip:.42}[surface] ?? .06 } }) - 1;
         primitives.push({ attributes: {
-          POSITION: accessor(positions, true), NORMAL: accessor(normals), TEXCOORD_0: accessor(uv),
+          POSITION: accessor(positions, true), NORMAL: accessor(softened), TEXCOORD_0: accessor(uv),
         }, material });
       }
       return { name: name + ' game prop', primitives };
@@ -246,4 +210,5 @@ for (const [name, design] of Object.entries(designs)) {
   asset.meshes.push(standalone.mesh(name, design));
   standalone.write(path.join(directory, name.toLowerCase() + '.glb'));
 }
+embedded.polishPreviewHeads();
 embedded.write(output);

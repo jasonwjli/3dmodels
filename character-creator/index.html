@@ -1,31 +1,85 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#151917"><title>Character Studio</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
 </head>
 <body>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="icon-person" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M5 10l7-2 7 2M12 8v7m0 0-4 6m4-6 4 6"/></symbol>
+<symbol id="icon-face" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="7"/><path d="M9 10h.01m6 0h.01M9 15q3 3 6 0"/></symbol>
+<symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></symbol>
+<symbol id="icon-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2"/></symbol>
+<symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+<symbol id="icon-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+<symbol id="icon-profile" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6 16c0-3 6-3 6 0m3-6h3m-3 4h3"/></symbol>
+<symbol id="icon-motion" viewBox="0 0 24 24"><path d="M2 12h5l3-7 4 14 3-7h5"/></symbol>
+<symbol id="icon-outfit" viewBox="0 0 24 24"><path d="M10 7a2 2 0 1 1 2 2v2l8 5v3H4v-3l8-5"/></symbol>
+<symbol id="icon-top" viewBox="0 0 24 24"><path d="M9 4q3 4 6 0l5 3 2 4-4 2-2-2v9H8v-9l-2 2-4-2 2-4z"/></symbol>
+<symbol id="icon-bottom" viewBox="0 0 24 24"><path d="M6 4h12l1 16h-5l-2-8-2 8H5zM6 8h12"/></symbol>
+<symbol id="icon-footwear" viewBox="0 0 24 24"><path d="M3 8h5l3 5 8 1 2 3v2H3zM8 12l3-1m0 3 3-1"/></symbol>
+<symbol id="icon-dress" viewBox="0 0 24 24"><path d="M8 3l4 4 4-4 1 5-3 3 5 10H5l5-10-3-3z"/></symbol>
+<symbol id="icon-accessory" viewBox="0 0 24 24"><path d="M12 3l2.6 5.4 6 .9-4.3 4.2 1 5.9-5.3-2.8-5.3 2.8 1-5.9L3.4 9.3l6-.9z"/></symbol>
+<symbol id="icon-hat" viewBox="0 0 24 24"><path d="M4 14v-2a7 7 0 0 1 14 0v2l4 2v2H3v-3zM4 14h14"/></symbol>
+<symbol id="icon-eyewear" viewBox="0 0 24 24"><circle cx="6.5" cy="12" r="4"/><circle cx="17.5" cy="12" r="4"/><path d="M10.5 11q1.5-2 3 0"/></symbol>
+<symbol id="icon-wrist" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="3"/><path d="M9 7l1-4h4l1 4m-6 10 1 4h4l1-4m-3-7v2l2 1"/></symbol>
+<symbol id="icon-belt" viewBox="0 0 24 24"><rect x="9" y="8" width="7" height="8" rx="1"/><path d="M9 10H3v4h6m7-4h5v4h-5m-7-2h4"/></symbol>
+<symbol id="icon-necklace" viewBox="0 0 24 24"><path d="M4 5c0 5 3 9 8 11 5-2 8-6 8-11m-8 10 3 3-3 3-3-3z"/></symbol>
+<symbol id="icon-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="icon-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="icon-save" viewBox="0 0 24 24"><path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-7h8v7"/></symbol>
+<symbol id="icon-equipment" viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="15" rx="2"/><path d="M9 6V3h6v3m-7 6h8v5H8z"/></symbol>
+</svg>
 <main>
 <header><div class="mark" aria-hidden="true">◈</div><h1>Character Studio</h1><span class="status" id="save-status" role="status"></span></header>
 <section class="layout">
 <section class="stage" aria-label="Character preview">
 <div id="viewport"></div><div class="stage-status" id="stage-status" role="status"></div>
-<div class="stage-top"><span>Field Agent · 624700b7</span><button id="reset" type="button">Reset view</button></div>
+<div class="stage-top"><span id="avatar-label">624700b7 · Slim athletic · 175 cm</span><button id="reset" type="button" class="adaptive-icon" aria-label="Reset view" title="Reset view"><svg class="ui-icon" aria-hidden="true"><use href="#icon-reset"/></svg><span class="button-copy">Reset view</span></button></div>
 <div class="view-controls" id="view-controls" role="group" aria-label="Preview camera">
 <button id="full-view" type="button" aria-pressed="true">Full Body</button>
 <button id="face-view" type="button" aria-pressed="false">Face</button>
 <select id="face-angle" aria-label="Face angle" hidden><option value="0">Front</option><option value="45">Three-quarter</option><option value="90">Side</option></select>
+<button id="view-toggle" class="mobile-tool" type="button" aria-label="Face view" title="Face view"><svg class="ui-icon" aria-hidden="true"><use href="#icon-face"/></svg></button>
+<button id="angle-cycle" class="mobile-tool" type="button" aria-label="Change face angle" title="Change face angle" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-orbit"/></svg></button>
 </div>
-<div class="playback"><button id="play" type="button" aria-pressed="false">Pause</button><span id="clip-label"></span></div>
+<div class="playback"><button id="play" type="button" class="adaptive-icon" aria-pressed="false" aria-label="Pause" title="Pause"><svg class="ui-icon" aria-hidden="true"><use href="#icon-pause"/></svg><span class="button-copy">Pause</span></button><span id="clip-label"></span></div>
 </section>
 <form id="profile" class="panel">
-<h2>Build your character</h2>
-<label for="name">Profile name</label><input id="name" maxlength="32" placeholder="Enter a name" required>
-<label for="outfit">Outfit</label><select id="outfit"><option value="trail">Trail</option><option value="training">Training</option></select>
-<label for="equipment">Equipment</label><select id="equipment"></select>
-<div id="movement"><label for="animation">Animation</label><select id="animation"></select></div>
-<div id="prop-controls" hidden><label for="pose">Pose</label><select id="pose"><option>Standing</option><option>Kneeling</option><option>Prone</option></select><button id="fire" type="button">Play fire animation</button></div>
-<button type="submit" class="primary">Save profile</button>
+<section class="panel-page" id="profile-panel" aria-labelledby="profile-heading">
+<h2 id="profile-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-profile"/></svg><span class="button-copy">Profile</span></h2>
+<div class="compact-field"><label for="name" class="adaptive-icon" title="Profile name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-profile"/></svg><span class="button-copy">Profile name</span></label><input id="name" maxlength="32" placeholder="Name" required></div>
+<div class="compact-field"><label for="character" class="adaptive-icon" title="Character"><svg class="ui-icon" aria-hidden="true"><use href="#icon-person"/></svg><span class="button-copy">Character</span></label><select id="character"></select></div>
+</section>
+<section class="panel-page" id="motion-panel" aria-labelledby="motion-heading">
+<h2 id="motion-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-motion"/></svg><span class="button-copy">Motion</span></h2>
+<div class="compact-field"><label for="equipment" class="adaptive-icon" title="Equipment"><svg class="ui-icon" aria-hidden="true"><use href="#icon-equipment"/></svg><span class="button-copy">Equipment</span></label><select id="equipment"></select></div>
+<div id="movement" class="compact-field"><label for="animation" class="adaptive-icon" title="Animation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-motion"/></svg><span class="button-copy">Animation</span></label><select id="animation"></select></div>
+<p id="heel-note" hidden>Mid-heel shoes support Idle and Walk previews.</p>
+<div id="prop-controls" hidden><div class="compact-field"><label for="pose" class="adaptive-icon" title="Pose"><svg class="ui-icon" aria-hidden="true"><use href="#icon-person"/></svg><span class="button-copy">Pose</span></label><select id="pose"><option>Standing</option><option>Kneeling</option><option>Prone</option></select></div><button id="fire" class="adaptive-icon" type="button" aria-label="Play fire animation" title="Play fire animation"><svg class="ui-icon" aria-hidden="true"><use href="#icon-play"/></svg><span class="button-copy">Play fire animation</span></button></div>
+</section>
+<section class="panel-page" id="wardrobe-panel" aria-labelledby="wardrobe-heading">
+<div class="wardrobe-heading-row">
+<h2 id="wardrobe-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-outfit"/></svg><span class="button-copy">Wardrobe</span></h2>
+<button id="reset-wardrobe" class="adaptive-icon" type="button" aria-label="Reset wardrobe" title="Reset wardrobe"><svg class="ui-icon" aria-hidden="true"><use href="#icon-reset"/></svg><span class="button-copy">Reset wardrobe</span></button>
+</div>
+<div class="inventory-types" role="group" aria-label="Wardrobe type">
+<button id="inventory-clothing" class="adaptive-icon" type="button" aria-pressed="true" aria-label="Clothing" title="Clothing"><svg class="ui-icon" aria-hidden="true"><use href="#icon-top"/></svg><span class="button-copy">Clothing</span></button>
+<button id="inventory-accessories" class="adaptive-icon" type="button" aria-pressed="false" aria-label="Accessories" title="Accessories"><svg class="ui-icon" aria-hidden="true"><use href="#icon-accessory"/></svg><span class="button-copy">Accessories</span></button>
+<button id="inventory-equipment" class="adaptive-icon" type="button" aria-pressed="false" aria-label="Equipment" title="Equipment"><svg class="ui-icon" aria-hidden="true"><use href="#icon-equipment"/></svg><span class="button-copy">Equipment</span></button>
+</div>
+<div id="wardrobe-category" role="group" aria-label="Wardrobe category"></div>
+<div id="wardrobe-items" role="group" aria-label="Wardrobe items"></div>
+<div class="wardrobe-information" role="group" aria-label="Selected wardrobe item">
+<div class="wardrobe-information-text" aria-live="polite"><span id="wardrobe-name">Select an item</span><span id="wardrobe-status"></span></div>
+<button id="wardrobe-pin" class="wardrobe-pin" type="button" aria-label="Pin selected item" aria-pressed="false" title="Pin selected item" disabled></button>
+</div>
+<div class="gallery-navigation"><button id="wardrobe-prev" class="adaptive-icon" type="button" aria-label="Previous page" title="Previous page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-prev"/></svg><span class="button-copy">Previous</span></button><output id="wardrobe-page" aria-live="polite"></output><button id="wardrobe-next" class="adaptive-icon" type="button" aria-label="Next page" title="Next page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-next"/></svg><span class="button-copy">Next</span></button></div>
+<p id="wardrobe-hint" class="gallery-hint">Double-click or double-tap to wear.</p>
+</section>
+
+<button type="submit" class="primary adaptive-icon" aria-label="Save profile" title="Save profile"><svg class="ui-icon" aria-hidden="true"><use href="#icon-save"/></svg><span class="button-copy">Save profile</span></button>
 </form>
 </section>
 </main>

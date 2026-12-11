@@ -8,6 +8,12 @@ from mathutils import Vector
 
 folder, *names = sys.argv[sys.argv.index("--") + 1:]
 directory = Path(folder).resolve()
+thumbnail_directory = None
+if "--wardrobe" in names:
+    index = names.index("--wardrobe")
+    thumbnail_directory = Path(names[index + 1]).resolve()
+    thumbnail_directory.mkdir(parents=True, exist_ok=True)
+    del names[index:index + 2]
 for name in names or ("pistol", "rifle", "mp5", "mk4", "sniper"):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(directory / f"{name}.glb"))
@@ -68,4 +74,11 @@ for name in names or ("pistol", "rifle", "mp5", "mk4", "sniper"):
         if vertical and label != "front":
             obj.rotation_euler.rotate_axis("Z", math.pi / 2)
         scene.render.filepath = str(directory / f"{name}-{label}.png")
+        bpy.ops.render.render(write_still=True)
+    if thumbnail_directory:
+        scene.render.film_transparent = True
+        scene.render.image_settings.color_mode = "RGBA"
+        scene.render.resolution_x = scene.render.resolution_y = 192
+        camera.ortho_scale = extent * 2.65
+        scene.render.filepath = str(thumbnail_directory / f"{name}.png")
         bpy.ops.render.render(write_still=True)

@@ -43,17 +43,21 @@ function noise(x, y) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
-module.exports = function equipmentTextures(grip) {
+module.exports = function equipmentTextures(surface) {
+  const grip = surface === 'grip';
   const relief = (x, y) => {
     const grain = noise(x, y);
-    if (!grip) return .24 * grain + .24 * noise(0, y) + .18 * noise(x >> 3, y >> 3);
+    if (surface === 'glass') return .05 * grain;
+    if (!grip) return .18 * grain + .16 * noise(0, y) + .14 * noise(x >> 3, y >> 3);
     const knurl = Math.abs(Math.sin(Math.PI * (x + y) / 8) * Math.sin(Math.PI * (x - y) / 8));
     return .77 * knurl + .23 * grain;
   };
   return {
     color: png((x, y) => {
-      const value = 168 + relief(x, y) * 70 + (grip ? 0 : 14 * noise(x >> 4, y >> 4));
-      return [value, value, value];
+      const base = {shell:202,trim:214,grip:159,glass:242,tip:220}[surface];
+      const scratch = surface === 'trim' && noise(2, y) > .975 ? 9 * noise(x >> 3, y) : 0;
+      const value = base + relief(x, y) * (grip ? 60 : 24) + scratch;
+      return [value, value, value + (surface === 'trim' ? 3 : 0)];
     }),
     normal: png((x, y) => {
       const nx = (relief(x - 1, y) - relief(x + 1, y)) * .7;
@@ -61,6 +65,6 @@ module.exports = function equipmentTextures(grip) {
       const length = Math.hypot(nx, ny, 1);
       return [128 + 127 * nx / length, 128 + 127 * ny / length, 128 + 127 / length];
     }),
-    finish: png((x, y) => [255, 191 + 63 * relief(x, y), 255]),
+    finish: png((x, y) => [255, 207 + 43 * relief(x, y), 255 - (grip ? 0 : 19 * relief(x,y))]),
   };
 };
