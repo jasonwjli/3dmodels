@@ -63,7 +63,7 @@ For production, upload the contents of `character-creator/dist/` under the exist
 
 | Path | Origin | Configuration |
 |---|---|---|
-| `/valley/api/decide` | Hostname from `DecisionEndpoint` with no origin path | Require HTTPS to origin. Allow the CloudFront method set that includes POST. Use `CachingDisabled` and `AllViewerExceptHostHeader` so the bearer token reaches API Gateway. |
+| `/valley/api/decide` | Hostname from `DecisionEndpoint` with no origin path | Require HTTPS to origin and set its response timeout to at least 35 seconds. Allow the CloudFront method set that includes POST. Use `CachingDisabled` and `AllViewerExceptHostHeader` so the bearer token reaches API Gateway. |
 | `/valley`, `/valley/*` | Existing static origin | Publish [the viewer request function](server/valley-viewer-request.js) with CloudFront Functions runtime 2.0 and associate it with both static behaviors. It redirects to `/valley/` and serves the Valley there while keeping `/valley/index.html` available for the Character Library. |
 
 To invite someone, create their user in the stack’s `InvitePoolId` through Cognito or run `aws cognito-idp admin-create-user --user-pool-id POOL_ID --username EMAIL --user-attributes Name=email,Value=EMAIL --desired-delivery-mediums EMAIL --region REGION`. Cognito sends a temporary password for first sign-in. To remove access, disable the user. An already-issued access token can remain usable until it expires, up to ten minutes.
@@ -72,7 +72,7 @@ Verify that an unsigned POST to the production API returns 401 or 403, that a gu
 
 #### Review AI calls in DynamoDB
 
-Open **DynamoDB → Explore items**, choose the table from the `DecisionAuditTableName` stack output, and query `auditDay` with a UTC date such as `2026-12-13`. The returned rows are ordered by their UTC start time. `input` is the exact provider request body, including resident context and instructions. `result.output` holds the assistant reply, and `result.decision` holds the accepted decision when validation succeeds. The row also shows the outcome, duration, and provider HTTP status when available. Oversized provider replies are marked `outputTruncated`.
+Open **DynamoDB → Explore items**, choose the table from the `DecisionAuditTableName` stack output, and query `auditDay` with a UTC date such as `2026-12-13`. The returned rows are ordered by their UTC start time. `input` is the exact provider request body, including resident context and instructions. `result.output` holds the assistant reply, and `result.decision` holds the accepted decision when validation succeeds. The row also shows the outcome, duration, and provider HTTP status when available. For `invalid_output`, `result.reason` identifies an empty reply, malformed JSON, or a rejected decision. Oversized provider replies are marked `outputTruncated`.
 
 The service expires records after 30 days using DynamoDB TTL. DynamoDB removes expired records asynchronously. The audit table is available through AWS IAM and contains the same resident context sent to the model. Provider API keys, request headers, and Cognito credentials are kept out of the records. A `pending` row means the model call or its audit update was interrupted. When the audit service is unavailable, residents use local behavior.
 

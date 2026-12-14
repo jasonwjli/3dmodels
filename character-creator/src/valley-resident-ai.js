@@ -3,6 +3,40 @@ import {validateDecision,validateRequest} from '../server/resident-ai/protocol.m
 const scope='openid valley/decide';
 const transactionKey='valley.ai.oauth';
 const sessionKey='valley.ai.session';
+const decisionTimeoutMs=38_000;
+const errorMessages={
+  timeout:'AI response timed out',
+  empty_reply:'AI returned an empty reply',
+  malformed_reply:'AI returned unreadable JSON',
+  invalid_decision:'AI returned an invalid decision',
+  decision_unavailable:'AI decision unavailable',
+  provider_error:'AI provider unavailable',
+  audit_unavailable:'AI logging or quota service unavailable',
+  quota_reached:'AI rate limit',
+  sign_in_required:'AI sign-in required',
+  invalid_request:'AI request rejected',
+  duplicate_request:'AI request already submitted',
+  connection_error:'Couldn’t reach the AI service',
+};
+const statusCodes={400:'invalid_request',401:'sign_in_required',403:'sign_in_required',409:'duplicate_request',
+  429:'quota_reached',504:'timeout'};
+const legacyErrors={
+  'AI decision unavailable':'decision_unavailable',
+  'AI audit service unavailable':'audit_unavailable',
+  'AI quota or audit service unavailable':'audit_unavailable',
+};
+
+export function residentAIErrorMessage(error){
+  return Object.hasOwn(errorMessages,error?.code)?errorMessages[error.code]:errorMessages.connection_error;
+}
+
+function decisionError(code,status){
+  const error=Error(status?`AI request returned ${status}`:errorMessages[code]);
+  error.code=code;
+  return error;
+}
+
+const connectionCode=error=>error.name==='TimeoutError'||error.name==='AbortError'?'timeout':'connection_error';
 const random=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
   .replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 
@@ -44,11 +78,14 @@ export function createResidentAI({origin,clientId,endpoint}){
     session={access:data.access_token,refresh,expires:Date.now()+data.expires_in*1000,clientId,origin:login.origin};
     try{sessionStorage.setItem(sessionKey,JSON.stringify(session));}catch{}
   };
-  const getAccess=async()=>{
+  const getAccess=async(reportExpired=false)=>{
     if(session?.expires>Date.now()+10000)return session.access;
     if(!session?.refresh){
       if(session?.expires>Date.now())return session.access;
-      if(session)reset();
+      if(session){
+        reset();
+        if(reportExpired)throw decisionError('sign_in_required');
+      }
       return null;
     }
     refreshing??=token({grant_type:'refresh_token',refresh_token:session.refresh}).finally(()=>{refreshing=null;});
@@ -57,6 +94,7 @@ export function createResidentAI({origin,clientId,endpoint}){
       if(current!==generation)return null;
       if(!error.rejected)throw error;
       reset();
+      if(reportExpired)throw decisionError('sign_in_required');
       return null;
     }
     return current===generation?session?.access:null;
@@ -103,26 +141,46 @@ export function createResidentAI({origin,clientId,endpoint}){
       location.assign(logout);
     },
     async decide(serialized){
-      const access=await getAccess();
-      if(!access)return null;
       const current=generation;
-      const {mode,...context}=JSON.parse(serialized);
-      const request=validateRequest({id:crypto.randomUUID(),mode,context});
-      if(!request)return null;
-      const response=await fetch(endpoint,{method:'POST',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
-        body:JSON.stringify(request),signal:AbortSignal.timeout(25000)});
-      if(current!==generation)return null;
-      if(response.status===401||response.status===403)reset();
-      if(response.status===429){
-        const data=await response.json().catch(()=>null);
-        const retryAt=Number(data?.retryAt);
-        const retrySeconds=Number(response.headers.get('Retry-After'));
-        retry=retryAt>Date.now()?retryAt:Date.now()+(retrySeconds>0?retrySeconds:60)*1000;
+      const access=await getAccess(true).catch(error=>{
+        if(error.code==='sign_in_required')throw error;
+        throw decisionError(connectionCode(error));
+      });
+      if(!access||current!==generation)return null;
+      let request;
+      try{
+        const {mode,...context}=JSON.parse(serialized);
+        request=validateRequest({id:crypto.randomUUID(),mode,context});
+      }catch{ /* The candidate request is checked below. */ }
+      if(!request)throw decisionError('invalid_request');
+      let response,result;
+      try{
+        response=await fetch(endpoint,{method:'POST',
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+access},
+          body:JSON.stringify(request),signal:AbortSignal.timeout(decisionTimeoutMs)});
+        if(current!==generation)return null;
+        if(response.status!==401&&response.status!==403)result=await response.json();
+      }catch(error){
+        if(current!==generation)return null;
+        if(!response||!(error instanceof SyntaxError))throw decisionError(connectionCode(error));
+        if(response.ok)throw decisionError('malformed_reply');
       }
-      if(!response.ok)throw Error('AI request returned '+response.status);
-      const result=await response.json();
-      return result.id===request.id?validateDecision(request,result):null;
+      if(current!==generation)return null;
+      if(!response.ok){
+        const reportedCode=Object.hasOwn(errorMessages,result?.code)?result.code:undefined;
+        const legacyCode=Object.hasOwn(legacyErrors,result?.error)?legacyErrors[result.error]:undefined;
+        const code=statusCodes[response.status]??reportedCode??legacyCode??'connection_error';
+        if(code==='sign_in_required')reset();
+        if(code==='quota_reached'){
+          const retryAt=Number(result?.retryAt);
+          const retrySeconds=Number(response.headers.get('Retry-After'));
+          retry=retryAt>Date.now()?retryAt:Date.now()+(retrySeconds>0?retrySeconds:60)*1000;
+        }
+        throw decisionError(code,response.status);
+      }
+      const decision=result?.id===request.id?validateDecision(request,result):null;
+      if(!decision)throw decisionError('invalid_decision');
+      return decision;
     },
   };
 }

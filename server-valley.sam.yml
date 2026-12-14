@@ -140,7 +140,7 @@ Resources:
       CodeUri: character-creator/server/resident-ai/
       Handler: index.handler
       Runtime: nodejs22.x
-      Timeout: 23
+      Timeout: 29
       MemorySize: 256
       Policies:
         - Statement:
@@ -166,7 +166,7 @@ Resources:
             ApiId: !Ref DecisionApi
             Path: /valley/api/decide
             Method: POST
-            TimeoutInMillis: 24000
+            TimeoutInMillis: 30000
 Outputs:
   DecisionEndpoint:
     Value: !Sub 'https://${DecisionApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/valley/api/decide'

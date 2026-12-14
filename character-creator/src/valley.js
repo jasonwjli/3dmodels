@@ -15,7 +15,7 @@ import {knowledgeStatus} from './valley-learning.js';
 import {skillLevels,skillNames,skillProgress} from './valley-skills.js';
 import {relationshipTopics} from './valley-relationships.js';
 import {planterRecipe,projectFor,totalWork} from './valley-crafting.js';
-import {createResidentAI} from './valley-resident-ai.js';
+import {createResidentAI,residentAIErrorMessage} from './valley-resident-ai.js';
 import publishedUpdates from '../world-updates.json';
 import {addResident,applyWorldUpdates,atCamp,captureBuildings,changeOutfit,initializeStarterLayout,maxResidents,placeBuilding,resetValley,restoreValley,valleyNameLimit,ValleySimulation} from './valley-sim.js';
 import {bridgeCrossings,camp,makeNavigator,terrainHeight,valleySites,worldSize} from './valley-terrain.js';
@@ -91,10 +91,12 @@ async function ask(prompt){
   pendingDecision=requestDecision;
   try{
     const decision=await requestDecision;
-    provider=decision?'AI model connected':residentAI.signedIn()?'Local behavior active':'Local behavior rules';
+    if(pendingDecision===requestDecision){
+      provider=decision?'AI model connected':residentAI.signedIn()?'Local behavior active':'Local behavior rules';
+    }
     return decision;
-  }catch{
-    provider=residentAI.signedIn()?'AI model unavailable · Local behavior active':'Local behavior rules';
+  }catch(error){
+    if(pendingDecision===requestDecision)provider=residentAIErrorMessage(error);
     return null;
   }finally{
     if(pendingDecision===requestDecision)pendingDecision=null;

@@ -4,9 +4,8 @@ version = 0.1
 stack_name = "helixstar-valley"
 resolve_s3 = true
 s3_prefix = "helixstar-valley"
-region = "us-east-1"
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "DeepSeekSecretId=\"helixstar/valley/deepseek\" DeepSeekModel=\"deepseek-v4-flash\" LoginDomainPrefix=\"helixstar-valley-ai\" AccountMinuteLimit=\"20\" AccountDailyLimit=\"1000\" GlobalDailyLimit=\"5000\""
+parameter_overrides = "DeepSeekSecretId=\"helixstar/valley/deepseek\" DeepSeekModel=\"deepseek-v4-flash\" LoginDomainPrefix=\"helixstar-valley-ai\" AccountMinuteLimit=\"100\" AccountDailyLimit=\"1000\" GlobalDailyLimit=\"5000\""
 image_repositories = []
 
 [default.global.parameters]

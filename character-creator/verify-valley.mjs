@@ -7,7 +7,7 @@ import {Box3,BoxGeometry,ConeGeometry,CylinderGeometry,DodecahedronGeometry,Dire
   HemisphereLight,IcosahedronGeometry,Matrix4,Mesh,MeshBasicMaterial,PerspectiveCamera,Raycaster,Scene,ShaderLib,Vector3} from 'three';
 import {valleyApi} from './valley-api.mjs';
 import {createHandler} from './server/resident-ai/index.mjs';
-import {createResidentAI} from './src/valley-resident-ai.js';
+import {createResidentAI,residentAIErrorMessage} from './src/valley-resident-ai.js';
 import {localClimate,valleyCalendar,valleySkyCycle,valleyWeather,valleyWeatherIcon} from './src/valley-climate.js';
 import {createValleyStorm} from './src/valley-storm.js';
 import {createJournalIndex,entriesForResident,entriesOnJournalDays,journalAge,journalDay,journalEntryTime,recordActivity,shiftJournalDay} from './src/valley-journal.js';
@@ -1800,14 +1800,19 @@ await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port;
 let middleware,upstreamRequests=0;
 const actualFetch=globalThis.fetch;
-let sentModelInput, providerError, providerStatus=200, rawModelReply;
+let sentModelInput, providerError, providerStatus=200, rawModelReply, providerDelay=0;
 globalThis.fetch=(url,options)=>{
   if(new URL(url).hostname==='api.deepseek.com'){
     upstreamRequests++;
     assert.equal(options.headers.Authorization,'Bearer test-provider-secret');
     sentModelInput=options.body;
     if(providerError)return Promise.reject(providerError);
-    return Promise.resolve(Response.json({choices:[{message:{content:rawModelReply}}]},{status:providerStatus}));
+    const reply=()=>Response.json({choices:[{message:{content:rawModelReply}}]},{status:providerStatus});
+    if(!providerDelay)return Promise.resolve(reply());
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>resolve(reply()),providerDelay);
+      options.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(options.signal.reason);},{once:true});
+    });
   }
   if(new URL(url).hostname==='api.open-meteo.com'){
     const params=new URL(url).searchParams;
@@ -1884,7 +1889,9 @@ try{
   const decide=(authorization=true)=>fetch(origin+'/valley/api/decide',{method:'POST',
     headers:{'Content-Type':'application/json',...(authorization?{Authorization:'Bearer mock-access-token'}:{})},
     body:JSON.stringify(decisionBody)});
-  assert.equal((await decide(false)).status,401);
+  const unsigned=await decide(false);
+  assert.equal(unsigned.status,401);
+  assert.equal((await unsigned.json()).code,'sign_in_required');
   const result=await decide();
   assert.equal(result.status,200);
   assert.deepEqual(await result.json(),{id:decisionBody.id,...modelDecision});
@@ -1909,38 +1916,54 @@ try{
   assert.equal(auditUpdate.ExpressionAttributeValues[':outcome'].S,'success');
   assert.equal(auditUpdate.ExpressionAttributeValues[':result'].M.output.S,rawModelReply);
   assert.deepEqual(JSON.parse(auditUpdate.ExpressionAttributeValues[':result'].M.decision.S),modelDecision);
+  const verifyError=async(status,code)=>{
+    const response=await decide();
+    assert.equal(response.status,status);
+    assert.equal((await response.json()).code,code);
+  };
   quotaFailure={CancellationReasons:[{Code:'ConditionalCheckFailed'}]};
-  assert.equal((await decide()).status,409);
+  await verifyError(409,'duplicate_request');
   quotaFailure={CancellationReasons:[{Code:'None'},{Code:'ConditionalCheckFailed'},{Code:'None'},{Code:'ConditionalCheckFailed'}]};
   const limited=await decide();
   assert.equal(limited.status,429);
   assert.equal(limited.headers.get('Retry-After'),'32400');
+  assert.equal((await limited.json()).code,'quota_reached');
   quotaFailure=Error('Audit reservation failed');
-  assert.equal((await decide()).status,503);
+  await verifyError(503,'audit_unavailable');
   assert.equal(upstreamRequests,1);
   assert.equal(reservations.length,1);
   quotaFailure=null;
   rawModelReply=JSON.stringify({...modelDecision,evidence:['unknown']});
-  assert.equal((await decide()).status,502);
+  await verifyError(502,'invalid_decision');
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':outcome'].S,'invalid_output');
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.output.S,rawModelReply);
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.decision,undefined);
+  assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.reason.S,'invalid_decision');
   rawModelReply='not a JSON decision';
-  assert.equal((await decide()).status,502);
+  await verifyError(502,'malformed_reply');
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.output.S,rawModelReply);
+  assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.reason.S,'malformed_reply');
+  rawModelReply='   ';
+  await verifyError(502,'empty_reply');
+  assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.reason.S,'empty_reply');
   providerError=new DOMException('Request timed out','TimeoutError');
-  assert.equal((await decide()).status,502);
+  await verifyError(502,'timeout');
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':outcome'].S,'timeout');
   providerError=null;
   providerStatus=503;
-  assert.equal((await decide()).status,502);
+  await verifyError(502,'provider_error');
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':outcome'].S,'provider_error');
   assert.equal(completedAudits.at(-1).ExpressionAttributeValues[':result'].M.providerStatus.N,'503');
   providerStatus=200;
   rawModelReply=JSON.stringify(modelDecision);
   completionFailure=Error('Audit completion failed');
-  assert.equal((await decide()).status,503);
+  await verifyError(503,'audit_unavailable');
   assert.equal(reservations.length,completedAudits.length+1);
+  completionFailure=null;
+  providerDelay=16_200;
+  const slowDecision=await decide();
+  assert.equal(slowDecision.status,200,'a valid decision can exceed the old provider deadline');
+  assert.deepEqual(await slowDecision.json(),{id:decisionBody.id,...modelDecision});
   const stored=JSON.stringify({reservations,completedAudits,logs});
   assert.ok(!stored.includes('invited-user')&&!stored.includes('mock-access-token')&&!stored.includes('test-provider-secret'));
 }finally{
@@ -1967,7 +1990,7 @@ assert.equal(viewerRequest({request:{uri:'/valley/api/decide'}}).uri,'/valley/ap
 const loginOrigin='https://login.example.test';
 let callback='http://localhost:4173/valley.html';
 let browserURL=new URL(callback),navigation,oauthCalls=0,decisionCalls=0,revokeCalls=0;
-let refreshStatus=200;
+let refreshStatus=200,decisionReply;
 const oauthStorage=new Map();
 const browserGlobals={
   location:{get href(){return browserURL.href;},get origin(){return browserURL.origin;},
@@ -2002,6 +2025,7 @@ try{
     assert.equal(url,'/valley/api/decide');
     assert.equal(options.headers.Authorization,'Bearer new-access');
     if(decisionCalls===2)return Response.json({error:'AI quota reached'},{status:429,headers:{'Retry-After':'60'}});
+    if(decisionReply)return decisionReply();
     const body=JSON.parse(options.body);
     return Response.json({id:body.id,option:'spring',reason:'I’ll drink.',evidence:['events:water']});
   };
@@ -2033,6 +2057,29 @@ try{
   assert.equal(oauthCalls,2);
   await assert.rejects(reloadedClient.decide(prompt),/429/);
   assert.ok(reloadedClient.retryAt()>Date.now());
+  for(const [code,status,message] of [
+    ['timeout',502,'AI response timed out'],['empty_reply',502,'AI returned an empty reply'],
+    ['malformed_reply',502,'AI returned unreadable JSON'],['invalid_decision',502,'AI returned an invalid decision'],
+    ['provider_error',502,'AI provider unavailable'],['audit_unavailable',503,'AI logging or quota service unavailable'],
+    ['invalid_request',400,'AI request rejected'],['duplicate_request',409,'AI request already submitted'],
+    ['quota_reached',429,'AI rate limit'],
+  ]){
+    decisionReply=()=>Response.json({code,error:'provider details must not reach the UI'},{status});
+    await assert.rejects(reloadedClient.decide(prompt),error=>error.code===code&&residentAIErrorMessage(error)===message);
+  }
+  decisionReply=()=>new Response('<html>Gateway problem</html>',{status:502});
+  await assert.rejects(reloadedClient.decide(prompt),error=>residentAIErrorMessage(error)==='Couldn’t reach the AI service');
+  decisionReply=()=>Response.json({error:'AI decision unavailable'},{status:502});
+  await assert.rejects(reloadedClient.decide(prompt),error=>residentAIErrorMessage(error)==='AI decision unavailable');
+  decisionReply=()=>{throw new DOMException('Browser timed out','TimeoutError');};
+  await assert.rejects(reloadedClient.decide(prompt),error=>residentAIErrorMessage(error)==='AI response timed out');
+  decisionReply=null;
+  assert.equal((await reloadedClient.decide(prompt)).option,'spring');
+  const rejectedClient=createResidentAI({origin:loginOrigin,clientId:'test-client',endpoint:'/valley/api/decide'});
+  decisionReply=()=>Response.json({message:'Forbidden'},{status:403});
+  await assert.rejects(rejectedClient.decide(prompt),error=>residentAIErrorMessage(error)==='AI sign-in required');
+  assert.equal(rejectedClient.signedIn(),false);
+  decisionReply=null;
   await reloadedClient.signOut();
   assert.equal(revokeCalls,1);
   assert.equal(navigation.pathname,'/logout');

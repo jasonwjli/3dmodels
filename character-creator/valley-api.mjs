@@ -61,20 +61,25 @@ export function valleyApi(env){
       }
       if(req.method==='POST'&&decision){
         const authorization=req.headers.authorization;
-        if(!authorization?.startsWith('Bearer '))return send(res,401,{error:'AI sign-in required'});
-        if(!endpoint)return send(res,503,{error:'Resident AI upstream unavailable'});
+        if(!authorization?.startsWith('Bearer '))return send(res,401,{code:'sign_in_required',error:'AI sign-in required'});
+        if(!endpoint)return send(res,503,{code:'connection_error',error:'Resident AI upstream unavailable'});
         let data;
-        try{data=await requestData(req);}catch{return send(res,400,{error:'Invalid request'});}
-        const result=await fetch(endpoint,{method:'POST',signal:AbortSignal.timeout(24000),redirect:'error',
+        try{data=await requestData(req);}catch{return send(res,400,{code:'invalid_request',error:'Invalid request'});}
+        const result=await fetch(endpoint,{method:'POST',signal:AbortSignal.timeout(32_000),redirect:'error',
           headers:{'Content-Type':'application/json',Authorization:authorization},body:JSON.stringify(data)});
         const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
         const retry=result.headers.get('Retry-After');
         if(retry)headers['Retry-After']=retry;
+        const body=await result.text();
         res.writeHead(result.status,headers);
-        return res.end(await result.text());
+        return res.end(body);
       }
       return send(res,404,{error:'Route unavailable'});
-    }catch{
+    }catch(error){
+      if(decision){
+        const timeout=error.name==='TimeoutError'||error.name==='AbortError';
+        return send(res,timeout?504:502,{code:timeout?'timeout':'connection_error',error:'Valley service unavailable'});
+      }
       return send(res,502,{error:'Valley service unavailable'});
     }
   };

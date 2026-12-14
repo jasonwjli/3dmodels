@@ -12,6 +12,7 @@ const prompt = [
 
 const auditRetentionSeconds = 30 * 86_400;
 const maxAuditOutputBytes = 128 * 1024;
+const modelTimeoutMs = 21_000;
 const string = value => ({S: value});
 const number = value => ({N: String(value)});
 
@@ -76,7 +77,7 @@ async function think(input, env) {
   const response = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
     headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + env.DEEPSEEK_API_KEY},
-    signal: AbortSignal.timeout(16_000),
+    signal: AbortSignal.timeout(modelTimeoutMs),
     body: input,
   });
   if (!response.ok) return {status: response.status, failed: true};
@@ -85,22 +86,28 @@ async function think(input, env) {
     return {status: response.status, output: typeof output === 'string' ? output : undefined};
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    return {status: response.status};
+    return {status: response.status, invalidReply: 'malformed_reply'};
   }
 }
 
-function readDecision(request, output) {
-  if (typeof output !== 'string' || Buffer.byteLength(output) > maxAuditOutputBytes) return null;
-  try { return validateDecision(request, JSON.parse(output)); }
+function readDecision(request, {output, invalidReply}) {
+  if (invalidReply) return {reason: invalidReply};
+  if (typeof output !== 'string' || !output.trim()) return {reason: 'empty_reply'};
+  if (Buffer.byteLength(output) > maxAuditOutputBytes) return {reason: 'invalid_decision'};
+  let parsed;
+  try { parsed = JSON.parse(output); }
   catch (error) {
-    if (error instanceof SyntaxError) return null;
+    if (error instanceof SyntaxError) return {reason: 'malformed_reply'};
     throw error;
   }
+  const decision = validateDecision(request, parsed);
+  return decision ? {decision} : {reason: 'invalid_decision'};
 }
 
-function auditResult({outcome, upstream, decision, durationMs}) {
+function auditResult({outcome, upstream, decision, reason, durationMs}) {
   const result = {durationMs: number(durationMs)};
   if (upstream) result.providerStatus = number(upstream.status);
+  if (reason) result.reason = string(reason);
   if (typeof upstream?.output === 'string') {
     const output = Buffer.from(upstream.output);
     result.output = string(output.subarray(0, maxAuditOutputBytes).toString('utf8'));
@@ -114,6 +121,7 @@ const response = (statusCode, body, headers) => ({
   statusCode, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers},
   body: JSON.stringify(body),
 });
+const failure = (status, code, error) => response(status, {code, error});
 
 export function createHandler({
   reserve = charge, finishAudit = completeAudit, model = think, clock = Date.now, env = process.env, log = console.info,
@@ -121,7 +129,7 @@ export function createHandler({
   return async event => {
     const claims = event.requestContext?.authorizer?.jwt?.claims;
     if (claims?.token_use !== 'access' || !claims.sub || !claims.scope?.split(' ').includes('valley/decide')) {
-      return response(403, {error: 'An invitation is required'});
+      return failure(403, 'sign_in_required', 'An invitation is required');
     }
     let request;
     try {
@@ -130,11 +138,11 @@ export function createHandler({
         request = validateRequest(JSON.parse(raw));
       }
     } catch { /* Invalid JSON is handled below. */ }
-    if (!request) return response(400, {error: 'Invalid decision request'});
+    if (!request) return failure(400, 'invalid_request', 'Invalid decision request');
     const auditTable = env.DECISION_AUDIT_TABLE;
     if (!auditTable || !env.DEEPSEEK_MODEL) {
       log({event: 'valley_audit_unavailable', stage: 'configuration', id: request.id});
-      return response(503, {error: 'AI audit service unavailable'});
+      return failure(503, 'audit_unavailable', 'AI audit service unavailable');
     }
     const started = clock();
     const startedAt = new Date(started).toISOString();
@@ -156,20 +164,21 @@ export function createHandler({
       await reserve(transaction);
     } catch (error) {
       const cancellations = error.CancellationReasons;
-      if (cancellations?.[0]?.Code === 'ConditionalCheckFailed') return response(409, {error: 'Decision already submitted'});
+      if (cancellations?.[0]?.Code === 'ConditionalCheckFailed') return failure(409, 'duplicate_request', 'Decision already submitted');
       const resets = transaction.resets.filter((reset, index) => cancellations?.[index + 1]?.Code === 'ConditionalCheckFailed');
       if (resets.length) {
         const retryAt = Math.max(...resets);
-        return response(429, {error: 'AI quota reached', retryAt}, {'Retry-After': String(Math.max(1, Math.ceil((retryAt - clock()) / 1000)))});
+        return response(429, {code: 'quota_reached', error: 'AI quota reached', retryAt},
+          {'Retry-After': String(Math.max(1, Math.ceil((retryAt - clock()) / 1000)))});
       }
       log({event: 'valley_quota_or_audit_unavailable', stage: 'reservation', id: request.id, type: error.name});
-      return response(503, {error: 'AI quota or audit service unavailable'});
+      return failure(503, 'audit_unavailable', 'AI quota or audit service unavailable');
     }
     const calledAt = clock();
-    let upstream, decision, outcome;
+    let upstream, decision, reason, outcome;
     try {
       upstream = await model(input, env);
-      decision = readDecision(request, upstream.output);
+      if (!upstream.failed) ({decision, reason} = readDecision(request, upstream));
       outcome = decision ? 'success' : upstream.failed ? 'provider_error' : 'invalid_output';
     } catch (error) {
       outcome = ['TimeoutError', 'AbortError'].includes(error.name) ? 'timeout' : 'provider_error';
@@ -182,14 +191,15 @@ export function createHandler({
         ConditionExpression: 'attribute_exists(#entry)',
         UpdateExpression: 'SET #outcome = :outcome, #result = :result',
         ExpressionAttributeNames: {'#entry': 'auditEntry', '#outcome': 'outcome', '#result': 'result'},
-        ExpressionAttributeValues: auditResult({outcome, upstream, decision, durationMs}),
+        ExpressionAttributeValues: auditResult({outcome, upstream, decision, reason, durationMs}),
       });
     } catch (error) {
       log({event: 'valley_audit_unavailable', stage: 'completion', id: request.id, type: error.name});
-      return response(503, {error: 'AI audit service unavailable'});
+      return failure(503, 'audit_unavailable', 'AI audit service unavailable');
     }
-    log({event: decision ? 'valley_decision' : 'valley_model_unavailable', mode: request.mode, outcome, durationMs});
-    return decision ? response(200, {id: request.id, ...decision}) : response(502, {error: 'AI decision unavailable'});
+    log({event: decision ? 'valley_decision' : 'valley_model_unavailable', mode: request.mode, outcome, durationMs,
+      ...(reason ? {reason} : {})});
+    return decision ? response(200, {id: request.id, ...decision}) : failure(502, reason ?? outcome, 'AI decision unavailable');
   };
 }
 
