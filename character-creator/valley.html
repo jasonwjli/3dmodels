@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#17221e">
+  <link rel="icon" href="/favicon.png">
+  <title>Valley · Character Studio</title>
+</head>
+<body>
+  <svg class="journal-icon-defs" aria-hidden="true" width="0" height="0" focusable="false">
+    <symbol id="journal-icon-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.5 6.2M3 12V6m0 6h6m3-5v5l3 2"/></symbol>
+    <symbol id="journal-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="journal-icon-transcript" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 4h5"/></symbol>
+    <symbol id="journal-icon-evidence" viewBox="0 0 24 24"><path d="M12 15H6V4h9l3 3v3M10 8h4m-4 4h2m6.5 6.5L21 21"/><circle cx="16" cy="16" r="3.5"/></symbol>
+    <symbol id="journal-icon-more" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></symbol>
+    <symbol id="journal-icon-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7M3 12h17"/></symbol>
+    <symbol id="journal-icon-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+    <symbol id="journal-icon-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+    <symbol id="journal-icon-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="journal-icon-overview" viewBox="0 0 24 24"><path d="m3 9 6-5 7 2 5 5-6 5-7-2ZM3 13l5 5 7 2 6-5"/></symbol>
+    <symbol id="journal-icon-control" viewBox="0 0 24 24"><path d="M7 8h10c3 0 4 2 5 7 1 4-2 5-4 3l-3-3H9l-3 3c-2 2-5 1-4-3 1-5 2-7 5-7Zm0 2v4m-2-2h4m7-1h.1m3 2h.1"/></symbol>
+    <symbol id="journal-icon-release" viewBox="0 0 24 24"><path d="M11 5H5v14h6m3-11 4 4-4 4m-5-4h11"/></symbol>
+    <symbol id="journal-icon-run" viewBox="0 0 24 24"><circle cx="16" cy="5" r="2"/><path d="m3 10 5-2 5 2 3 4h4M13 10l-3 5 4 2-1 4m-3-6-3 4H3"/></symbol>
+    <symbol id="journal-icon-sleep" viewBox="0 0 24 24"><path d="M20 15A8 8 0 0 1 9 4a8.5 8.5 0 1 0 11 11Z"/></symbol>
+    <symbol id="journal-icon-wake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-17-7 2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+    <symbol id="journal-icon-interact" viewBox="0 0 24 24"><path d="M7 14V6a1.5 1.5 0 0 1 3 0v5h7c2 0 3 2 2 4l-2 5H9l-5-6c-1-2 1-3 3 0Z"/></symbol>
+    <symbol id="journal-icon-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></symbol>
+    <symbol id="journal-icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="journal-icon-memory" viewBox="0 0 24 24"><path d="M8 20v-4c-3-1-4-4-3-7a7 7 0 1 1 11 7v4m-5-9h.1m4 0h.1"/></symbol>
+    <symbol id="journal-icon-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-6 4 12 3-6h4"/></symbol>
+    <symbol id="journal-icon-book" viewBox="0 0 24 24"><path d="M12 6v14M3 5c4-1 6-1 9 2 3-3 5-3 9-2v13c-4-1-6-1-9 2-3-3-5-3-9-2Z"/></symbol>
+    <symbol id="journal-icon-skills" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="m8 13-2 7 6-3 6 3-2-7"/></symbol>
+    <symbol id="journal-icon-wish" viewBox="0 0 24 24"><path d="m12 3 2.5 6 6.5 1-5 4 1.5 6-5.5-3-5.5 3 1.5-6-5-4 6.5-1Z"/></symbol>
+    <symbol id="journal-icon-box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4Zm0 0 9 4 9-4m-9 4v10"/></symbol>
+    <symbol id="journal-icon-backup" viewBox="0 0 24 24"><path d="M7 5h13v12H7Zm-3 4v11h13M10 9h7m-7 4h5"/></symbol>
+    <symbol id="journal-icon-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2 6M4 12V5m0 7h7"/></symbol>
+    <symbol id="journal-icon-save" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="journal-icon-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></symbol>
+    <symbol id="journal-icon-speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="journal-icon-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13 1 5 5m-5 0 5-5"/></symbol>
+    <symbol id="journal-icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="journal-icon-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></symbol>
+    <symbol id="journal-icon-delete" viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="journal-icon-cloud" viewBox="0 0 24 24"><path d="M6 17a4 4 0 0 1-.5-8 6 6 0 0 1 11.5 1A3.5 3.5 0 1 1 18 17Z"/></symbol>
+    <symbol id="journal-icon-rain" viewBox="0 0 24 24"><path d="M7 14H6a3.5 3.5 0 0 1-.5-7A5.5 5.5 0 0 1 16 8h2a3 3 0 0 1 0 6h-1M9 16l-1.5 3m5.5-3-1.5 3m5.5-3-1.5 3"/></symbol>
+    <symbol id="journal-icon-storm" viewBox="0 0 24 24"><path d="M8 14H6a3.5 3.5 0 0 1-.5-7A5.5 5.5 0 0 1 16 8h2a3 3 0 0 1 0 6h-2m-4-2-3 5h4l-2 4"/></symbol>
+    <symbol id="journal-icon-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9m0-9-15.6 9M9 5l3 3 3-3m-6 14 3-3 3 3M5 11l4-.5L8 7m8 10-1-3.5 4-.5"/></symbol>
+    <symbol id="journal-icon-fog" viewBox="0 0 24 24"><path d="M7 11H6a3 3 0 0 1-.5-6A5 5 0 0 1 15 6h2a2.5 2.5 0 0 1 0 5h-2M3 15h17M5 19h15"/></symbol>
+    <symbol id="journal-icon-wind" viewBox="0 0 24 24"><path d="M3 8h11a2.5 2.5 0 1 0-2.4-3M3 12h15a2.5 2.5 0 1 1-2.4 3M3 16h7a2.5 2.5 0 1 1-2.4 3"/></symbol>
+    <symbol id="journal-icon-direction" viewBox="0 0 24 24"><path d="m6 10 6-6 6 6m-6-6v16"/></symbol>
+    <symbol id="journal-icon-sprout" viewBox="0 0 24 24"><path d="M12 21v-7c0-5 3-8 8-8 0 5-3 8-8 8C7 14 4 11 4 6c5 0 8 3 8 8"/></symbol>
+    <symbol id="journal-icon-leaf" viewBox="0 0 24 24"><path d="M5 19c5-6 6-5 11-10M7 16C4 11 8 5 20 4c-1 11-6 15-11 13"/></symbol>
+    <symbol id="journal-icon-signin" viewBox="0 0 24 24"><path d="M13 4h6v16h-6M4 12h11m-4-4 4 4-4 4"/></symbol>
+    <symbol id="journal-icon-signout" viewBox="0 0 24 24"><path d="M11 4H5v16h6m-2-8h11m-4-4 4 4-4 4"/></symbol>
+  </svg>
+  <main class="valley">
+    <header>
+      <a class="library-link" href="./index.html" aria-label="Back to Character Library">‹ Library</a>
+      <h1 class="valley-title"><button id="valley-name-button" type="button" aria-haspopup="dialog" disabled>
+        <span id="valley-name">Valley</span><span class="rename-icon" aria-hidden="true">✎</span>
+      </button></h1>
+      <div class="world-time">
+        <span id="world-date"></span><span id="world-time"></span>
+        <span id="world-weather" class="world-weather" role="img" hidden>
+          <svg class="weather-season" viewBox="0 0 24 24" aria-hidden="true"><use id="weather-season-icon" href="#journal-icon-sprout"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use id="weather-condition-icon" href="#journal-icon-wake"/></svg>
+          <span id="weather-temperature"></span>
+          <svg id="weather-wind-arrow" viewBox="0 0 24 24" aria-hidden="true"><use id="weather-wind-icon" href="#journal-icon-wind"/></svg>
+          <span id="weather-wind-speed"></span>
+        </span>
+      </div>
+      <button id="overview" type="button">Overview</button>
+      <button id="add-resident" type="button">Add resident</button>
+      <button id="location" title="Set Valley location" type="button">Location</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </header>
+    <section class="stage" aria-label="Valley map">
+      <div id="scene"></div>
+      <span id="world-fps" title="Rendered frames per second">— FPS</span>
+      <div class="map-box">
+        <button id="minimap-control" type="button" aria-label="Jump camera using the minimap" title="Jump camera" aria-describedby="minimap-keys">
+          <canvas id="minimap" width="144" height="144" aria-hidden="true"></canvas>
+          <span class="minimap-compass" aria-hidden="true">↑</span>
+        </button>
+        <div id="minimap-hint" hidden></div>
+        <span id="minimap-keys" class="screen-reader-only">North is up. The map spans one kilometer. Drag with one finger to navigate, or use arrow keys to select a spot and Enter to go there.</span>
+      </div>
+      <p id="notice" class="notice" role="status"></p>
+      <p id="inspection" class="inspection" role="status" hidden></p>
+      <div id="map-actions" class="inspection" role="group" aria-labelledby="map-action-name" hidden>
+        <strong id="map-action-name"></strong>
+        <div class="dialog-actions">
+          <button id="cancel-map-action" type="button">Cancel</button>
+          <button id="remove-map-object" type="button" class="danger">Remove</button>
+        </div>
+      </div>
+      <p id="overview-hint" class="control-hint">WASD Move · Arrows or mouse drag Orbit · Scroll Zoom</p>
+      <div id="control-hint" class="control-hint" hidden>
+        <span>WASD Move · Arrows Orbit · Shift Run · E Interact · R Sleep/Wake · Esc Release</span>
+        <button id="sleep-action" type="button">Sleep</button>
+      </div>
+      <div id="touch-controls" hidden>
+        <div id="move-stick" class="valley-stick" role="group" aria-label="Move camera joystick">
+          <span class="stick-knob"></span>
+        </div>
+        <div id="touch-actions" class="touch-actions" hidden>
+          <button id="touch-run" type="button" aria-label="Toggle running" aria-pressed="false">Run</button>
+          <button id="touch-sleep" type="button">Sleep</button>
+          <button id="touch-action" type="button">Interact</button>
+        </div>
+        <div id="look-stick" class="valley-stick" role="group" aria-label="Orbit camera joystick">
+          <span class="stick-knob"></span>
+        </div>
+      </div>
+    </section>
+    <aside id="valley-inspector" class="inspector" aria-label="Valley residents and journal" data-compact-pane="residents">
+      <div id="valley-panel-rail" class="panel-rail" role="group" aria-label="Valley panel controls">
+        <button id="show-residents" type="button" aria-controls="valley-resident-content" aria-pressed="true">Residents</button>
+      </div>
+      <section id="valley-resident-content" class="resident-section">
+        <div class="section-heading">
+          <h2>Residents <span id="resident-count">0 / 6</span></h2>
+          <button id="possess" class="primary" type="button" disabled>Take control</button>
+        </div>
+        <div id="resident-list" class="resident-list"></div>
+        <div id="resident-detail"></div>
+      </section>
+      <nav id="valley-journal-tabs" class="tabs journal-tabs" aria-label="Journal views">
+        <button type="button" data-panel="memory" aria-controls="valley-journal-content" aria-pressed="true">Memory</button>
+        <button type="button" data-panel="events" aria-controls="valley-journal-content" aria-pressed="false">Activity</button>
+        <button type="button" data-panel="knowledge" aria-controls="valley-journal-content" aria-pressed="false">Knowledge</button>
+        <button type="button" data-panel="skills" aria-controls="valley-journal-content" aria-pressed="false">Skills</button>
+        <button type="button" data-panel="conversations" aria-controls="valley-journal-content" aria-pressed="false">Conversations</button>
+        <button type="button" data-panel="wishes" aria-controls="valley-journal-content" aria-pressed="false">Wish Tree</button>
+      </nav>
+      <div id="valley-journal-content" class="journal-panel">
+        <div id="journal-toolbar" class="section-heading journal-toolbar">
+          <strong id="journal-view-name" class="compact-only"></strong>
+          <span id="journal-period">Last 3 days</span>
+          <button id="open-journal-history" class="journal-icon-button" type="button" aria-label="History" title="History" aria-haspopup="dialog" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#journal-icon-history"/></svg>
+          </button>
+        </div>
+        <div id="journal" class="journal" tabindex="0" aria-label="Journal entries"></div>
+      </div>
+      <section id="build-library" class="build-library" aria-labelledby="build-heading" hidden>
+        <div class="build-header">
+          <div class="section-heading">
+            <h2 id="build-heading" tabindex="-1">Build Library</h2>
+            <button type="button" id="close-builds">Close</button>
+          </div>
+          <p id="build-placement-hint">Drag a thumbnail onto the map, or select it twice and choose a spot.</p>
+          <label class="starter-switch">
+            <span>Starter</span>
+            <input id="starter-mode" type="checkbox" role="switch" aria-describedby="starter-mode-hint">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <p id="starter-mode-hint">Save new placements for future Valleys.</p>
+          <output id="build-item-name" aria-live="polite"></output>
+        </div>
+        <div id="build-scroll">
+          <details id="saved-starters">
+            <summary id="starter-summary">Saved starter builds (0)</summary>
+            <ul id="starter-layout-list"></ul>
+          </details>
+          <div id="build-list"></div>
+        </div>
+      </section>
+      <footer class="world-footer">
+        <span id="valley-ai-status" class="screen-reader-only" role="status" hidden></span>
+        <span id="runtime-status">Opening Valley…</span>
+        <button id="retry-valley" type="button" hidden>Retry</button>
+        <div id="valley-panel-tools" class="world-tools" role="group" aria-label="Valley tools">
+          <button id="valley-ai-login" type="button" aria-describedby="valley-ai-status" hidden>AI sign in</button>
+          <button id="open-builds" type="button" aria-controls="build-library" aria-expanded="false" disabled>Build library</button>
+          <button id="open-backups" type="button" disabled>Backups</button>
+          <button id="open-reset" type="button" disabled>Reset Valley</button>
+        </div>
+      </footer>
+    </aside>
+  </main>
+  <dialog id="valley-ai-signout" aria-labelledby="valley-ai-signout-heading" aria-describedby="valley-ai-signout-description">
+    <form method="dialog">
+      <h2 id="valley-ai-signout-heading">Sign out of Valley AI?</h2>
+      <p id="valley-ai-signout-description">Residents will continue using local behavior.</p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" autofocus>Cancel</button>
+        <button type="submit" value="signout">Sign out</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="rename-valley-dialog" aria-labelledby="rename-valley-heading">
+    <form id="rename-valley-form">
+      <h2 id="rename-valley-heading">Rename Valley</h2>
+      <label>Valley name <input id="valley-name-input" type="text" required autofocus></label>
+      <div class="dialog-actions">
+        <button id="cancel-valley-name" type="button">Cancel</button>
+        <button class="primary" type="submit">Save name</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="join-dialog" aria-labelledby="join-heading">
+    <form method="dialog">
+      <h2 id="join-heading">Add a resident</h2>
+      <p id="join-note"></p>
+      <label>Character <select id="profile-choice"></select></label>
+      <div class="dialog-actions"><button value="cancel">Cancel</button><button id="confirm-join" class="primary" value="add">Add to Valley</button></div>
+    </form>
+  </dialog>
+  <dialog id="location-dialog" aria-labelledby="location-heading">
+    <form id="location-form">
+      <h2 id="location-heading">Valley location</h2>
+      <p>Choose a real-world location for the Valley's time, seasons, and weather. Use your current location or enter coordinates.</p>
+      <p id="location-weather" class="location-weather"></p>
+      <div class="dialog-actions">
+        <button type="button" id="locate">Use my location</button>
+        <button type="button" id="weather-sound" aria-pressed="false">Weather sound</button>
+      </div>
+      <div class="coordinates">
+        <label>Latitude<input id="latitude" type="number" min="-90" max="90" step="any" required></label>
+        <label>Longitude<input id="longitude" type="number" min="-180" max="180" step="any" required></label>
+      </div>
+      <p id="location-result" role="status"></p>
+      <div class="dialog-actions"><button type="button" id="skip-location">Close</button><button class="primary" type="submit">Set location</button></div>
+    </form>
+  </dialog>
+  <span id="build-ghost" aria-hidden="true" hidden></span>
+  <dialog id="journal-history" aria-labelledby="history-heading">
+    <div class="section-heading">
+      <h2 id="history-heading">Journal history</h2>
+      <button id="close-journal-history" class="journal-icon-button" type="button" aria-label="Close history" title="Close history">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#journal-icon-close"/></svg>
+      </button>
+    </div>
+    <nav class="tabs journal-tabs" aria-label="History views">
+      <button type="button" data-history-panel="memory" aria-pressed="true">Memory</button>
+      <button type="button" data-history-panel="events" aria-pressed="false">Activity</button>
+      <button type="button" data-history-panel="knowledge" aria-pressed="false">Knowledge</button>
+      <button type="button" data-history-panel="skills" aria-pressed="false">Skills</button>
+      <button type="button" data-history-panel="conversations" aria-pressed="false">Conversations</button>
+    </nav>
+    <label>Date <input id="history-date" type="date" required autofocus></label>
+    <p id="history-timezone"></p>
+    <div id="history-entries" class="journal" tabindex="0" aria-label="Entries for selected date"></div>
+  </dialog>
+  <dialog id="journal-detail" aria-labelledby="journal-detail-heading">
+    <div class="section-heading">
+      <h2 id="journal-detail-heading">Journal detail</h2>
+      <button id="close-journal-detail" class="journal-icon-button" type="button" aria-label="Close journal detail" title="Close journal detail">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#journal-icon-close"/></svg>
+      </button>
+    </div>
+    <div id="journal-detail-entries" class="journal" tabindex="0"></div>
+  </dialog>
+  <dialog id="backup-dialog" aria-labelledby="backup-heading" aria-describedby="backup-description">
+    <form id="backup-form">
+      <h2 id="backup-heading">Valley backups</h2>
+      <p id="backup-description">Download the current Valley and both libraries as a JSON file. The file includes character notes and any saved weather location.</p>
+      <button id="export-backup" type="button">Export backup</button>
+      <label for="backup-file">Import backup</label>
+      <input id="backup-file" type="file" accept=".json,application/json">
+      <div class="compact-only backup-picker">
+        <button id="choose-backup" type="button">Choose backup file</button>
+        <output id="backup-filename" for="backup-file"></output>
+      </div>
+      <div id="backup-preview" hidden>
+        <p id="backup-summary"></p>
+        <p>Restoring replaces the current Valley and Build Library. Character profiles with matching IDs keep their local edits.</p>
+        <label>
+          <span>Type <code>i confirm to import</code> to restore.</span>
+          <input id="backup-confirmation" type="text" required pattern="i confirm to import" autocomplete="off" autocapitalize="none" spellcheck="false" disabled>
+        </label>
+      </div>
+      <p id="backup-result" role="status"></p>
+      <button id="retry-backup-profiles" type="button" hidden>Retry Character Library restore</button>
+      <div class="dialog-actions">
+        <button id="close-backups" type="button" autofocus>Close</button>
+        <button id="restore-backup" class="danger" type="submit" disabled>Restore backup</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="reset-dialog" aria-labelledby="reset-heading" aria-describedby="reset-description">
+    <form id="reset-form">
+      <h2 id="reset-heading">Reset Valley?</h2>
+      <p id="reset-description">This clears residents, memories, wishes, and current placements. Your Character Library and Build Library are kept.</p>
+      <p id="reset-starter-count"></p>
+      <label>
+        <span>Type <code>confirmed</code> to continue.</span>
+        <input id="reset-confirmation" type="text" required pattern="confirmed" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <p id="reset-result" role="status"></p>
+      <div class="dialog-actions"><button type="button" id="cancel-reset" autofocus>Cancel</button><button class="danger" type="submit" id="confirm-reset" disabled>Reset Valley</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="/src/valley.js"></script>
+</body>
+</html>

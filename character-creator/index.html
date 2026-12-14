@@ -26,15 +26,24 @@
 <symbol id="icon-wrist" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="3"/><path d="M9 7l1-4h4l1 4m-6 10 1 4h4l1-4m-3-7v2l2 1"/></symbol>
 <symbol id="icon-belt" viewBox="0 0 24 24"><rect x="9" y="8" width="7" height="8" rx="1"/><path d="M9 10H3v4h6m7-4h5v4h-5m-7-2h4"/></symbol>
 <symbol id="icon-necklace" viewBox="0 0 24 24"><path d="M4 5c0 5 3 9 8 11 5-2 8-6 8-11m-8 10 3 3-3 3-3-3z"/></symbol>
+<symbol id="icon-pouch" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="12" rx="2"/><path d="M9 8V5h6v3m-9 4h12m-6 0v3"/></symbol>
+<symbol id="icon-vest" viewBox="0 0 24 24"><path d="m4 3 4-1 4 4 4-4 4 1v5l2 5-2 8H4l-2-8 2-5zM12 6v15m-5-9h3m4 0h3"/></symbol>
 <symbol id="icon-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
 <symbol id="icon-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="icon-edit" viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l5-1L21 7l-5-5L4 14v6z"/></symbol>
+<symbol id="icon-delete" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6"/></symbol>
 <symbol id="icon-save" viewBox="0 0 24 24"><path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-7h8v7"/></symbol>
 <symbol id="icon-equipment" viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="15" rx="2"/><path d="M9 6V3h6v3m-7 6h8v5H8z"/></symbol>
 <symbol id="icon-weapons" viewBox="0 0 24 24"><path d="M3 6h18v5H12l-2 7H5l2-7H3z"/></symbol>
 </svg>
 <main>
-<header><div class="mark" aria-hidden="true">◈</div><h1>Character Studio</h1><span class="status" id="save-status" role="status"></span></header>
-<section class="layout">
+<header><div class="mark" aria-hidden="true">◈</div><h1>Character Studio</h1><span class="status" id="save-status" role="status"></span><button id="back-to-library" type="button" class="adaptive-icon" aria-label="Back to Library" title="Back to Library" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-prev"/></svg><span class="button-copy">Back to Library</span></button></header>
+<section class="library" id="library" aria-labelledby="library-heading">
+<div class="library-heading"><h2 id="library-heading">Character Library</h2><div class="library-entry"><a href="./valley.html" class="valley-link">Enter Valley</a><button id="add-character" type="button" class="primary">Add character</button></div></div>
+<div id="profile-cards" class="profile-cards"></div>
+<div id="library-pages" class="gallery-navigation library-pages" role="group" aria-label="Library pages"><button id="library-prev" type="button" aria-label="Previous page" title="Previous page"><svg class="ui-icon library-icon" aria-hidden="true"><use href="#icon-prev"/></svg><span class="library-button-label">Previous</span></button><output id="library-page" aria-live="polite"></output><button id="library-next" type="button" aria-label="Next page" title="Next page"><svg class="ui-icon library-icon" aria-hidden="true"><use href="#icon-next"/></svg><span class="library-button-label">Next</span></button></div>
+</section>
+<section id="editor" class="layout" aria-label="Character editor" hidden>
 <section class="stage" aria-label="Character preview">
 <div id="viewport"></div><div class="stage-status" id="stage-status" role="status"></div>
 <div class="stage-top"><span id="avatar-label">624700b7 · Slim athletic · 175 cm</span><button id="reset" type="button" class="adaptive-icon" aria-label="Reset view" title="Reset view"><svg class="ui-icon" aria-hidden="true"><use href="#icon-reset"/></svg><span class="button-copy">Reset view</span></button></div>
@@ -49,9 +58,10 @@
 </section>
 <form id="profile" class="panel">
 <section class="panel-page" id="profile-panel" aria-labelledby="profile-heading">
-<h2 id="profile-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-profile"/></svg><span class="button-copy">Profile</span></h2>
+<h2 id="profile-heading" class="adaptive-icon" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="#icon-profile"/></svg><span class="button-copy">Profile</span></h2>
 <div class="compact-field"><label for="name" class="adaptive-icon" title="Profile name"><svg class="ui-icon" aria-hidden="true"><use href="#icon-profile"/></svg><span class="button-copy">Profile name</span></label><input id="name" maxlength="32" placeholder="Name" required></div>
 <div class="compact-field"><label for="character" class="adaptive-icon" title="Character"><svg class="ui-icon" aria-hidden="true"><use href="#icon-person"/></svg><span class="button-copy">Character</span></label><select id="character"></select></div>
+<div class="personality-row"><div><label for="personality">Personality</label><select id="personality"></select></div><button id="edit-personality-description" type="button" aria-label="Edit personality description">Description</button></div>
 </section>
 <section class="panel-page" id="motion-panel" aria-labelledby="motion-heading">
 <h2 id="motion-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-motion"/></svg><span class="button-copy">Motion</span></h2>
@@ -60,8 +70,8 @@
 </section>
 <section class="panel-page" id="wardrobe-panel" aria-labelledby="wardrobe-heading">
 <div class="wardrobe-heading-row">
-<h2 id="wardrobe-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-outfit"/></svg><span class="button-copy">Wardrobe</span></h2>
-<button id="reset-wardrobe" class="adaptive-icon" type="button" aria-label="Reset wardrobe" title="Reset wardrobe"><svg class="ui-icon" aria-hidden="true"><use href="#icon-reset"/></svg><span class="button-copy">Reset wardrobe</span></button>
+<h2 id="wardrobe-heading" class="adaptive-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-outfit"/></svg><span class="button-copy">Starting outfit</span></h2>
+<button id="reset-wardrobe" class="adaptive-icon" type="button" aria-label="Reset starting outfit" title="Reset starting outfit"><svg class="ui-icon" aria-hidden="true"><use href="#icon-reset"/></svg><span class="button-copy">Reset outfit</span></button>
 </div>
 <div class="inventory-types" role="group" aria-label="Wardrobe type">
 <button id="inventory-clothing" class="adaptive-icon" type="button" aria-pressed="true" aria-label="Clothing" title="Clothing"><svg class="ui-icon" aria-hidden="true"><use href="#icon-top"/></svg><span class="button-copy">Clothing</span></button>
@@ -81,6 +91,12 @@
 <button type="submit" class="primary adaptive-icon" aria-label="Save profile" title="Save profile"><svg class="ui-icon" aria-hidden="true"><use href="#icon-save"/></svg><span class="button-copy">Save profile</span></button>
 </form>
 </section>
+<dialog id="personality-dialog" aria-labelledby="personality-dialog-title">
+<form method="dialog"><h2 id="personality-dialog-title">Personality description</h2><label for="personality-notes">How should this character speak, make decisions, and react to others?</label><textarea id="personality-notes" maxlength="500" rows="5"></textarea><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button class="primary" value="apply">Apply</button></div></form>
+</dialog>
+<dialog id="profile-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+<form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button id="confirm-action" class="danger" value="confirm">Confirm</button></div></form>
+</dialog>
 </main>
-<script type="module" src="/src/main.js"></script>
+<script type="module" src="/src/library.js"></script>
 </body></html>

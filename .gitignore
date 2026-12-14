@@ -15,3 +15,5 @@
 /character-creator/src/model-versions.generated.json
 /character-creator/src/wardrobe-previews.generated.json
 /character-creator/.texture-cache/
+/character-creator/.env.local
+/.aws-sam/

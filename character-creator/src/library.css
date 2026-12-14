@@ -1,0 +1,169 @@
+#library[hidden],#editor[hidden],#back-to-library[hidden]{display:none}
+
+#back-to-library{flex:none;min-height:32px;font-size:13px}
+.library{
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  gap:16px;
+  width:min(100%,1040px);
+  margin-inline:auto;
+  min-height:0;
+}
+.library-heading,.profile-card-actions{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.library-heading h2{margin:0;font-size:clamp(19px,3vw,28px);line-height:1.16}
+.library-entry{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.valley-link{color:var(--accent);font-size:13px;padding:7px;text-align:center}
+#add-character{flex:none}
+.profile-cards{
+  display:grid;
+  grid-template-columns:repeat(var(--library-columns,1),minmax(0,1fr));
+  align-content:start;
+  gap:12px;
+  min-height:0;
+}
+.profile-card{
+  min-width:0;
+  display:grid;
+  grid-template-rows:auto 2.65em auto auto;
+  gap:6px;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel);
+}
+.profile-card h3{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px}
+.profile-card p{
+  margin:0;
+  color:#c7cec2;
+  font-size:13px;
+  line-height:1.3;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+}
+.personality-badge{
+  justify-self:start;
+  padding:2px 8px;
+  border-radius:12px;
+  background:#343e34;
+  color:#e1e9d4;
+  font-size:12px;
+}
+.profile-card-actions button,.library-pages button{min-height:34px;font-size:13px}
+.delete-profile{background:transparent}
+.library-icon{display:none}
+.library-empty{
+  margin:0;
+  grid-column:1/-1;
+  padding:16px;
+  border:1px dashed var(--line);
+  border-radius:10px;
+  color:#c7cec2;
+}
+.library-pages{justify-content:center;gap:14px}
+
+.personality-row{
+  grid-column:1/-1;
+  display:flex;
+  align-items:end;
+  gap:7px;
+  min-width:0;
+}
+.personality-row>div{flex:1;min-width:0}
+#edit-personality-description{flex:none;font-size:13px}
+@media (min-width:1150px){
+  #profile-panel{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.2fr)}
+  #profile-panel .personality-row{grid-column:auto}
+}
+dialog{
+  width:min(420px,calc(100% - 24px));
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--panel);
+  color:inherit;
+}
+dialog::backdrop{background:#111712c4}
+dialog h2{margin:0 0 8px;font-size:20px}
+dialog p{margin:0;overflow-wrap:anywhere}
+dialog textarea{
+  font:inherit;
+  color:inherit;
+  background:#171e19;
+  border:1px solid #535c50;
+  border-radius:6px;
+  width:100%;
+  margin-top:6px;
+  padding:8px;
+  resize:vertical;
+}
+.dialog-actions{display:flex;justify-content:end;gap:8px;margin-top:12px}
+.danger{color:#f6c7c1;border-color:#966760}
+
+@media (max-width:760px), (max-height:520px){
+  .library{gap:8px}
+  .profile-cards{gap:8px}
+  .profile-card{padding:8px;grid-template-rows:auto 2.2em auto auto}
+  .status{overflow-wrap:anywhere}
+  #back-to-library{width:32px}
+  .personality-row>div{display:flex;align-items:center;gap:4px}
+  .personality-row label{margin:0}
+  .personality-row select{margin:0;min-width:0}
+  .personality-row :is(select,#edit-personality-description){min-height:34px}
+}
+@media (max-height:430px) and (orientation:landscape){
+  .personality-row :is(select,#edit-personality-description){min-height:27px}
+  dialog textarea{max-height:36dvh}
+}
+
+@media (max-width:760px), (max-width:1050px) and (max-height:520px){
+  main:has(#library:not([hidden])){
+    padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right));
+  }
+  main:has(#library:not([hidden])) h1{flex:none}
+  main:has(#library:not([hidden])) #save-status{
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;
+  }
+  .library{--library-row-height:76px;--library-pager-height:44px;gap:10px}
+  .library-heading{display:grid;gap:8px}
+  .library-heading h2{font-size:19px}
+  .library-entry{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:8px}
+  .library-entry :is(a,button){
+    display:grid;place-items:center;min-height:44px;padding:6px;font-size:13px;white-space:nowrap;
+  }
+  .library-entry .valley-link{
+    border:1px solid var(--line);border-radius:6px;background:#222923;color:#e2e9d8;text-decoration:none;
+  }
+  .library-entry .valley-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .profile-cards{gap:8px}
+  .profile-card{
+    display:grid;grid-template-columns:46px minmax(0,1fr) auto;grid-template-rows:1fr;
+    align-items:center;height:var(--library-row-height);gap:8px;padding:7px 8px;
+  }
+  .profile-portrait{
+    display:block;width:46px;height:46px;object-fit:cover;
+    border:1px solid var(--line);border-radius:8px;background:#313e33;
+  }
+  .profile-summary{display:grid;align-content:center;gap:3px;min-width:0}
+  .profile-card h3{font-size:15px;line-height:1.15}
+  .profile-card p{display:block;font-size:11px;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
+  .personality-badge{
+    max-width:100%;padding:2px 5px;font-size:11px;line-height:1.2;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .profile-card-actions{gap:4px}
+  .profile-card-actions button,#library-pages button{
+    display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;
+  }
+  .library-icon{display:block}
+  .library-button-label{display:none}
+  #library-pages{grid-column:1;grid-row:3;height:var(--library-pager-height);gap:12px}
+  #library-pages[hidden]{display:none}
+  #library-page{min-width:48px;text-align:center;font-variant-numeric:tabular-nums}
+}

@@ -1,48 +1,35 @@
-import './style.css';
-import {clothingChoices, clothingSlots, fitWardrobe, outfits, restoreClothing} from './outfits.js';
+import {characters} from './characters.js';
+import {defaultPersonality,getPersonalityDescription,personalities} from './profile-store.js';
+import {clothingChoices, clothingSlots, fitWardrobe, outfitPresets, restoreClothing} from './outfits.js';
 import {accessoryOptions, fitAccessories, restoreAccessories} from './accessories.js';
 import {dresses,skirtStyles} from './skirts.js';
 import {fitHeels} from './heels.js';
 import {bindWardrobeGallery} from './wardrobe-gallery.js';
 import {captureIdlePose,createWardrobeThumbnails} from './wardrobe-thumbnails.js';
 import {blendNeckSkin} from './neck-blend.js';
+import {fieldPackMount} from './field-pack.js';
+import {createWearable,crossbodyBackId,crossbodyHipId,fieldPackId,wearables} from './wearables.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import modelVersions from './model-versions.generated.json';
+import {modelUrl} from './model-url.js';
 import {movementNames,webPropNames as props} from '../retarget-movement.mjs';
-import {equipmentAfterSelection,makeStowMounts,placeWeapon,propPoses,usesBackSlot} from './equipment-preview.js';
+import {equipmentAfterSelection,makeStowMounts,placeWeapon,propPoses,restoreEquipment} from './equipment-preview.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const $=id=>document.getElementById(id);
 const equipmentSlots=['wearables','weapons'];
-const characters={
-  field:{label:'624700b7 · Slim athletic · 175 cm',file:'624700b7-female-animations.glb',height:1.75,shoulders:1,pelvis:1},
-  '60171efe':{label:'60171efe · Athletic · 183 cm',file:'60171efe.glb',height:1.83,shoulders:1.16,pelvis:.99,eyewearLift:.015},
-  '894b7e6b':{label:'894b7e6b · Lean · 166 cm',file:'894b7e6b.glb',height:1.66,shoulders:.96,pelvis:.93,eyewearLift:.015},
-  '97861c5c':{label:'97861c5c · Stocky · 179 cm',file:'97861c5c.glb',height:1.79,shoulders:1.26,pelvis:1.10,eyewearLift:.015}
-};
-const storage='character-studio.profile.v1';
-const emptyEquipment=()=>({pack:false,weapon:null});
-const defaults={name:'',character:'field',clothing:restoreClothing(),accessories:restoreAccessories(),equipment:emptyEquipment()};
-function restoreEquipment(saved){
-  const weapon=typeof saved==='string'?saved:saved?.weapon;
-  const pack=saved==='Field pack'||saved?.pack===true;
+function editorState(profile={}){
   return {
-    pack,
-    weapon:props.includes(weapon)&&!(pack&&usesBackSlot(weapon))?weapon:null,
+    id:profile.id??null,name:profile.name??'',
+    character:Object.hasOwn(characters,profile.character)?profile.character:'field',
+    personality:personalities.includes(profile.personality)?profile.personality:defaultPersonality,
+    notes:getPersonalityDescription(profile),
+    clothing:restoreClothing(profile.clothing,profile.outfit),
+    accessories:restoreAccessories(profile.accessories),
+    equipment:restoreEquipment(profile.equipment,props),
   };
 }
-function restore(){
-  try {
-    const v=JSON.parse(localStorage.getItem(storage));
-    if(!v||v.version!==1)return {...defaults};
-    const character=Object.hasOwn(characters,v.character)?v.character:'field';
-    const equipment=restoreEquipment(v.equipment);
-    return {name:typeof v.name==='string'?v.name.trim().slice(0,32):'',character,
-      clothing:restoreClothing(v.clothing,v.outfit),accessories:restoreAccessories(v.accessories),equipment};
-  } catch{return {...defaults};}
-}
-let state=restore(), current=null, ticket=0, paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let state=editorState(), current=null, ticket=0, paused, active=false, initialDraft, onSave, confirmAction;
 let lastMovement='Idle';
 const preview=$('viewport');
 const compactScreen=matchMedia('(max-width: 760px)');
@@ -75,13 +62,6 @@ scene.add(...studioLights,...faceLights);
 const plinth = new T.Mesh(new T.CylinderGeometry(.63,.72,.09,60),new T.MeshStandardMaterial({color:0x394439,roughness:.83}));
 plinth.position.y=-.062;scene.add(plinth);
 const loader=new GLTFLoader();
-function modelUrl(file,versioned=true){
-  const version=modelVersions[file];
-  if(versioned&&version&&import.meta.env.PROD)file=file.replace(/\.[^.]+$/,extension=>'.'+version+extension);
-  const url=new URL(import.meta.env.BASE_URL+'models/'+file,document.baseURI);
-  if(versioned&&version&&!import.meta.env.PROD)url.searchParams.set('v',version);
-  return url;
-}
 async function fetchCharacterModel(url,signal,cache,onProgress){
   const response=await fetch(url,{signal,cache});
   if(!response.ok)throw new Error(`Model request failed: ${response.status} (${url.pathname})`);
@@ -112,6 +92,7 @@ function loadCharacter(file){
   const request={file,controller};
   request.promise=(async()=>{
     const url=modelUrl(file);
+    const fallbackUrl=modelUrl(file,false);
     const progress=percent=>{
       if(pendingCharacter===request&&percent!==request.progress){
         request.progress=percent;
@@ -119,24 +100,16 @@ function loadCharacter(file){
       }
     };
     let bytes;
-    if(modelVersions[file]){
+    if(url.href!==fallbackUrl.href){
       try{bytes=await fetchCharacterModel(url,controller.signal,'force-cache',progress);}
       catch(error){if(controller.signal.aborted)throw error;}
     }
-    bytes??=await fetchCharacterModel(modelUrl(file,false),controller.signal,'reload',progress);
+    bytes??=await fetchCharacterModel(fallbackUrl,controller.signal,'reload',progress);
     if(controller.signal.aborted)throw controller.signal.reason;
     return loader.parseAsync(bytes,new URL('.',url).href);
   })().finally(()=>{if(pendingCharacter===request)pendingCharacter=null;});
   pendingCharacter=request;
   return request;
-}
-function fieldPackMount(root){
-  const rig=root.getObjectByName('mixamorigSpine2')??root.getObjectByName('mixamorig:Spine2');
-  if(!rig)return null;
-  root.updateMatrixWorld(true);
-  const local=rig.matrixWorld.clone().invert().multiply(root.matrixWorld)
-    .multiply(new T.Matrix4().makeTranslation(0,1.28,-.145));
-  return {rig,local};
 }
 function empty(o){
   const resources=new Set();
@@ -176,28 +149,61 @@ function message(value,retry){
 async function loadFieldPack(owner){
   owner.packState='loading';
   showEquipmentStatus(owner);
-  let bag;
+  let bag, harness;
   try{
     ({scene:bag}=await loader.loadAsync(modelUrl('field-pack.glb').href));
     if(current!==owner||owner.ticket!==ticket){empty(bag);return;}
-    if(!owner.packMount)throw Error('Field Agent is missing the pack mount');
-    const {rig,local}=owner.packMount;
+    if(!owner.packMount)throw Error('Character is missing the pack mount');
+    const {rig,local,attach}=owner.packMount;
     local.decompose(bag.position,bag.quaternion,bag.scale);
     rig.add(bag);
+    harness=attach(bag);
+    harness.refit(state.clothing,state.accessories);
     owner.pack=bag;
+    owner.packHarness=harness;
     owner.packState='ready';
-    syncPack();
+    syncWearables();
   }catch{
-    if(bag)empty(bag);
+    if(harness){
+      harness.harness.removeFromParent();
+      for(const strap of harness.harness.children)strap.geometry.dispose();
+    }
+    if(bag){bag.removeFromParent();empty(bag);}
     owner.packState='error';
     showEquipmentStatus(owner);
   }
 }
-function syncPack(){
+function syncWearables(){
+  if(!current||current.ticket!==ticket)return;
   invalidatePreview();
-  const selected=state.equipment.pack;
+  const {back,chest,waist,hip}=state.equipment.wearables;
+  const selected=back===fieldPackId;
   if(current.pack)current.pack.visible=selected;
-  if(current.ticket!==ticket)return;
+  if(current.packHarness){
+    current.packHarness.harness.visible=selected;
+    if(selected)current.packHarness.refit(state.clothing,state.accessories);
+  }
+  if(current.packMount){
+    const activeItems=[back,chest,waist,hip].filter(id=>id&&id!==fieldPackId);
+    for(const id of activeItems){
+      if(current.wearables.has(id))continue;
+      const bag=createWearable(id);
+      let fit;
+      if(id===crossbodyHipId||id===crossbodyBackId)fit=current.packMount.attachCrossbody(bag,id===crossbodyBackId);
+      else if(wearables[id].mount==='back'){
+        const {rig,local,attach}=current.packMount;
+        local.decompose(bag.position,bag.quaternion,bag.scale);
+        rig.add(bag);
+        fit=attach(bag);
+      }else fit=current.packMount.attachFront(bag,id);
+      current.wearables.set(id,{bag,...fit});
+    }
+    for(const [id,item] of current.wearables){
+      const visible=activeItems.includes(id);
+      item.bag.visible=item.harness.visible=visible;
+      if(visible)item.refit(state.clothing,state.accessories,Boolean(back));
+    }
+  }
   if(selected&&current.packState==='idle')loadFieldPack(current);
   else showEquipmentStatus(current);
 }
@@ -218,12 +224,13 @@ function updateFire(){
 function showEquipmentStatus(owner){
   if(current!==owner||owner.ticket!==ticket)return;
   const weapon=visibleWeapon();
-  if(state.equipment.pack&&owner.packState==='error')return message('Could not load the field pack.',()=>loadFieldPack(owner));
+  const fieldPack=state.equipment.wearables.back===fieldPackId;
+  if(fieldPack&&owner.packState==='error')return message('Could not load the field pack.',()=>loadFieldPack(owner));
   if(owner.failedProps.has(weapon))return message('Could not load '+weapon+'.',()=>{
     owner.failedProps.delete(weapon);
     syncProp();
   });
-  if(state.equipment.pack&&owner.packState==='loading')return message('Loading field pack…');
+  if(fieldPack&&owner.packState==='loading')return message('Loading field pack…');
   if(owner.pendingProps.has(weapon))return message('Loading '+weapon+'…');
   message('');
 }
@@ -331,6 +338,7 @@ function applyWardrobe(){
   if(current?.character!==state.character)return;
   current.applyOutfit(state.clothing);
   current.applyAccessories(state.accessories);
+  syncWearables();
   current.heels.select(state.clothing.footwear);
   if(current.heelMode!==wearingHeels()){
     current.heelMode=wearingHeels();
@@ -370,7 +378,7 @@ function play(name,once=false){
 }
 function syncPlayback(){
   if(!current||current.character!==state.character||current.ticket!==ticket)return;
-  syncPack();
+  syncWearables();
   syncProp();
   const pose=selectedPropPose();
   const name=faceView?(wearingHeels()?'Idle':'Neutral'):
@@ -378,7 +386,17 @@ function syncPlayback(){
   if(!faceView&&!pose)lastMovement=name;
   if(current.previewAction?.getClip().name!==name)play(name,name==='Lie down'||name==='Get up');
 }
+function releaseCharacter(){
+  if(!current)return;
+  const root=current.data.scene;
+  scene.remove(root);
+  current.mixer.stopAllAction();
+  current.mixer.uncacheRoot(root);
+  empty(root);
+  current=null;
+}
 async function refresh(){
+  if(!active)return;
   options();
   if(!renderer)return;
   const key=++ticket, {character}=state;
@@ -402,13 +420,7 @@ async function refresh(){
     applyOutfit(state.clothing);
     applyAccessories(state.accessories);
     heels.select(state.clothing.footwear);
-    if(current){
-      const old=current.data.scene;
-      scene.remove(old);
-      current.mixer.stopAllAction();
-      current.mixer.uncacheRoot(old);
-      empty(old);
-    }
+    releaseCharacter();
     const mixer=new T.AnimationMixer(root);
     mixer.addEventListener('finished',({action})=>{
       if(current?.mixer!==mixer)return;
@@ -418,7 +430,7 @@ async function refresh(){
     });
     const propMount=root.getObjectByName('mixamorigRightHand');
     const stow=makeStowMounts(root,design);
-    current={data,mixer,character,applyOutfit,applyAccessories,heels,thumbnailPose,heelMode:wearingHeels(),clips:data.animations.map(a=>a.name),ticket:key,requestedAt,pack:null,packState:'idle',packMount:fieldPackMount(root),propMount,stow,props:new Map(),pendingProps:new Set(),failedProps:new Set()};
+    current={data,mixer,character,applyOutfit,applyAccessories,heels,thumbnailPose,heelMode:wearingHeels(),clips:data.animations.map(a=>a.name),ticket:key,requestedAt,pack:null,packState:'idle',packMount:fieldPackMount(root,design),wearables:new Map(),propMount,stow,props:new Map(),pendingProps:new Set(),failedProps:new Set()};
     scene.add(root);message('');options();syncPlayback();
     invalidatePreview();
   }catch(error){
@@ -429,16 +441,16 @@ async function refresh(){
     }
   }
 }
-$('name').value=state.name;
 fill($('character'),Object.entries(characters).map(([id,design])=>[id,design.label]),state.character);
+fill($('personality'),personalities.map(label=>[label,label]),defaultPersonality);
 $('character').onchange=()=>{
   state.character=$('character').value;
   normalizeWardrobe();
   resetView();refresh();
 };
-const presetIds=Object.keys(outfits);
+const presetIds=Object.keys(outfitPresets);
 const menswear=['tailcoat','suit','jacket'];
-const womenswear=['aline-skirt','heels'];
+const womenswear=['aline-skirt','heels','academy-skirt','office-skirt','academy-skirt-set','office-skirt-set'];
 const hasDressSlot=()=>['field','894b7e6b'].includes(state.character);
 const availablePiece=id=>hasDressSlot()?!menswear.includes(id):!womenswear.includes(id);
 function normalizeWardrobe(){
@@ -448,23 +460,23 @@ function normalizeWardrobe(){
   }
 }
 function inventoryItems(slot){
-  if(slot==='wearables')return [['none','Clear equipment'],['Field pack','Field pack']];
-  if(slot==='weapons')return [['none','Clear equipment'],...props.map(name=>[name,name])];
-  if(slot==='outfit')return presetIds.filter(availablePiece).map(id=>[id,outfits[id].label]);
+  if(slot==='wearables')return [['none','Clear wearables'],...Object.entries(wearables).map(([id,item])=>[id,item.label])];
+  if(slot==='weapons')return [['none','Clear weapon'],...props.map(name=>[name,name])];
+  if(slot==='outfit')return presetIds.filter(availablePiece).map(id=>[id,outfitPresets[id].label]);
   if(slot==='dress')return [['none','No dress'],...dresses.map(id=>[id,skirtStyles[id].label])];
   if(Object.hasOwn(accessoryOptions,slot))return [['none','None'],...Object.entries(accessoryOptions[slot])];
   return clothingChoices(slot).filter(([id])=>availablePiece(id));
 }
 function equippedItem(slot){
   if(slot==='outfit'){
-    const {top,bottom,footwear,dress}=state.clothing;
-    return !dress&&top===bottom&&bottom===footwear?top:null;
+    return state.clothing.dress?null:presetIds.find(id=>
+      clothingSlots.every(piece=>outfitPresets[id][piece]===state.clothing[piece]))??null;
   }
   if(Object.hasOwn(accessoryOptions,slot))return state.accessories[slot];
   return state.clothing[slot]??'none';
 }
 function equipItem(slot,id){
-  if(equipmentSlots.includes(slot)){selectEquipment(id);return;}
+  if(equipmentSlots.includes(slot)){selectEquipment(slot,id);return;}
   if(equippedItem(slot)===id)return;
   if(slot==='outfit')state.clothing=restoreClothing(null,id);
   else if(slot==='dress'&&id==='none')delete state.clothing.dress;
@@ -472,14 +484,13 @@ function equipItem(slot,id){
   else state.clothing[slot]=id;
   applyWardrobe();
 }
-normalizeWardrobe();
 const refreshInventory=bindWardrobeGallery({
   clothing:()=>['outfit','top','bottom','footwear',...(hasDressSlot()?['dress']:[])],
   accessories:Object.keys(accessoryOptions),
   equipment:equipmentSlots,
   items:inventoryItems,
   equipped:(slot,id)=>slot==='wearables'
-    ? id==='Field pack'&&state.equipment.pack
+    ? Object.values(state.equipment.wearables).includes(id)
     : slot==='weapons'?state.equipment.weapon===id
     : equippedItem(slot)===id,
   equip:equipItem,
@@ -487,21 +498,22 @@ const refreshInventory=bindWardrobeGallery({
     if(state.clothing.dress&&(slot==='top'||slot==='bottom'))return 'Remove the dress to change this piece.';
     return '';
   },
-  thumbnail:(slot,id)=>equipmentSlots.includes(slot)&&id!=='none'
+  thumbnail:(slot,id)=>(slot==='weapons'&&id!=='none'||slot==='wearables'&&id===fieldPackId)
     ? import.meta.env.BASE_URL+'wardrobe-equipment/'+id.toLowerCase().replace(' ','-')+'.png'
     : '',
 });
-function selectEquipment(name){
+function selectEquipment(slot,name){
   const before=state.equipment;
-  if(name!=='none'&&name!=='Field pack'&&!props.includes(name))return;
-  state.equipment=equipmentAfterSelection(before,name);
+  if(name!=='none'&&!(slot==='wearables'?Object.hasOwn(wearables,name):props.includes(name)))return;
+  state.equipment=equipmentAfterSelection(before,slot,name);
   options();
   if(before.weapon!==state.equipment.weapon)syncPlayback();
-  else if(current?.character===state.character&&current.ticket===ticket)syncPack();
-  if(name==='Field pack'&&before.weapon&&!state.equipment.weapon){
-    $('save-status').textContent=before.weapon+' removed to equip the pack';
-  }else if(usesBackSlot(name)&&before.pack&&!state.equipment.pack){
-    $('save-status').textContent='Field pack removed to equip '+name;
+  else syncWearables();
+  const back=before.wearables.back;
+  if(slot==='wearables'&&before.weapon&&!state.equipment.weapon){
+    $('save-status').textContent=before.weapon+' removed to equip '+wearables[name].label;
+  }else if(slot==='weapons'&&back&&!state.equipment.wearables.back){
+    $('save-status').textContent=wearables[back].label+' removed to equip '+name;
   }
 }
 $('animation').onchange=syncPlayback;
@@ -532,21 +544,80 @@ $('angle-cycle').onclick=()=>{
 $('profile').onsubmit=e=>{
   e.preventDefault();const name=$('name').value.trim();
   if(!name){$('name').setCustomValidity('Enter a profile name.');$('name').reportValidity();return;}
-  state.name=name;
-  try{localStorage.setItem(storage,JSON.stringify({version:1,...state}));$('save-status').textContent='Profile saved';}
-  catch{$('save-status').textContent='Browser storage unavailable';}
+  if(active)onSave({...draft(),name});
 };
 $('name').oninput=()=>{$('name').setCustomValidity('');};
-updateButton();
+const notesDialog=$('personality-dialog');
+const notesField=$('personality-notes');
+const personalitySelect=$('personality');
+personalitySelect.onchange=async()=>{
+  const personality=personalitySelect.value;
+  if(personality===state.personality)return;
+  const previousDefault=getPersonalityDescription({personality:state.personality});
+  if(state.notes!==previousDefault){
+    personalitySelect.value=state.personality;
+    const replace=await confirmAction('Replace personality description?',
+      'Your edited description will be replaced with the '+personality+' preset.','Replace description');
+    if(!replace)return;
+  }
+  state.personality=personalitySelect.value=personality;
+  state.notes=getPersonalityDescription({personality});
+};
+$('edit-personality-description').onclick=()=>{
+  notesField.value=state.notes;
+  notesDialog.returnValue='';
+  notesDialog.showModal();
+  notesField.focus();
+};
+notesDialog.onclose=()=>{
+  if(notesDialog.returnValue==='apply'){
+    state.notes=getPersonalityDescription({personality:state.personality,notes:notesField.value});
+  }
+};
+function draft(){
+  return {...state,name:$('name').value};
+}
+export function isEditorDirty(){
+  return active&&initialDraft!==JSON.stringify(draft());
+}
+export function openEditor(profile,save,confirm){
+  state=editorState(profile);
+  active=true;
+  onSave=save;
+  confirmAction=confirm;
+  normalizeWardrobe();
+  $('name').value=state.name;
+  $('name').setCustomValidity('');
+  $('character').value=state.character;
+  personalitySelect.value=state.personality;
+  $('animation').replaceChildren();
+  $('clip-label').textContent='';
+  $('face-angle').selectedIndex=0;
+  lastMovement='Idle';
+  paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  updateButton();
+  $('inventory-clothing').click();
+  initialDraft=JSON.stringify(draft());
+  setFaceView(false);
+  refresh();
+  $('profile-heading').focus();
+}
+export function closeEditor(){
+  active=false;
+  ticket++;
+  pendingCharacter?.controller.abort();
+  pendingCharacter=null;
+  releaseCharacter();
+}
 if(renderer){
   const renderThumbnails=createWardrobeThumbnails(renderer,scene,studioLights,faceLights,plinth,()=>invalidatePreview());
   let frame=0,last=null;
   invalidatePreview=()=>{
-    if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);
+    if(active&&!frame&&!document.hidden)frame=requestAnimationFrame(draw);
   };
   function draw(now){
     frame=0;
-    if(document.hidden)return;
+    if(!active||document.hidden){last=null;return;}
     const dt=last===null?0:Math.min(.05,(now-last)/1000);
     current?.heels.restore();
     if(!paused)current?.mixer.update(dt);
@@ -558,7 +629,7 @@ if(renderer){
     if(firstFrame){
       const name=drewModel?'character-switch-to-frame':'character-navigation-to-frame';
       performance.clearMeasures(name);
-      performance.measure(name,{start:drewModel?current.requestedAt:0,detail:current.character});
+      performance.measure(name,{start:current.requestedAt,detail:current.character});
       drewModel=true;
     }
     if(current)current.rendered=true;
@@ -581,8 +652,6 @@ if(renderer){
     camera.aspect=preview.clientWidth/preview.clientHeight;camera.updateProjectionMatrix();
     invalidatePreview();
   }).observe(preview);
-  resetView();
 }
-refresh();
 
 

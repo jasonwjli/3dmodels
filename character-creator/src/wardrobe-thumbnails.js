@@ -2,6 +2,7 @@ import * as T from 'three';
 import {restoreClothing} from './outfits.js';
 import previewFiles from './wardrobe-previews.generated.json' with {type:'json'};
 import {restoreAccessories} from './accessories.js';
+import {createWearable,wearables} from './wearables.js';
 
 export function captureIdlePose(root,clips){
   const bones=[],morphs=[];
@@ -53,7 +54,7 @@ export function isolateWardrobeItem(root,slot,item,clothing){
     return false;
   };
   if(garmentPass){
-    const wanted=slot==='outfit'?[1,2,4,5]:slot==='bottom'?[2,5]:[1,4];
+    const wanted=slot==='outfit'?[1,2,4,5,7]:slot==='bottom'?[2,5]:[1,4,7];
     garment.geometry.groups=groups.filter(group=>wanted.includes(group.materialIndex));
   }
   root.traverse(mesh=>{
@@ -87,6 +88,10 @@ export function isolateWardrobeItem(root,slot,item,clothing){
 
 export function createWardrobeThumbnails(renderer,scene,studioLights,faceLights,plinth,invalidate){
   const lights=[...studioLights,...faceLights];
+  const productScene=new T.Scene();
+  const productFill=new T.HemisphereLight(0xffffff,0x9a9c96,1.4);
+  const productKey=new T.DirectionalLight(0xfff2de,2.2);
+  productScene.add(productFill,productKey);
   const camera=new T.OrthographicCamera(-.8,.8,.5,-.5,.03,10);
   const size=192;
   const stride=size*4;
@@ -145,8 +150,9 @@ export function createWardrobeThumbnails(renderer,scene,studioLights,faceLights,
         canvas.dataset.preview=key;
         continue;
       }
+      const product=slot==='wearables'?createWearable(item,true):null;
       const root=owner.data.scene;
-      const resetPose=owner.thumbnailPose();
+      const resetPose=product?null:owner.thumbnailPose();
       const savedTarget=renderer.getRenderTarget();
       renderer.getClearColor(clearColor);
       const savedAlpha=renderer.getClearAlpha();
@@ -154,28 +160,37 @@ export function createWardrobeThumbnails(renderer,scene,studioLights,faceLights,
       const floorVisible=plinth.visible;
       let subject;
       try{
-        const clothing=restoreClothing(slot==='outfit'?null:{[slot]:item},slot==='outfit'?item:undefined);
-        owner.applyOutfit(clothing);
-        owner.applyAccessories(restoreAccessories({[slot]:item}));
-        owner.heels.select(clothing.footwear);
-        owner.heels.apply(clothing.footwear==='heels');
-        root.updateMatrixWorld(true);
-        subject=isolateWardrobeItem(root,slot,item,clothing);
-        plinth.visible=false;
-        subject.bounds.getCenter(focus);
-        subject.bounds.getSize(extent);
+        let bounds;
+        if(product){
+          productScene.add(product);
+          bounds=new T.Box3().setFromObject(product);
+        }else{
+          const clothing=restoreClothing(slot==='outfit'?null:{[slot]:item},slot==='outfit'?item:undefined);
+          owner.applyOutfit(clothing);
+          owner.applyAccessories(restoreAccessories({[slot]:item}));
+          owner.heels.select(clothing.footwear);
+          owner.heels.apply(clothing.footwear==='heels');
+          root.updateMatrixWorld(true);
+          subject=isolateWardrobeItem(root,slot,item,clothing);
+          bounds=subject.bounds;
+          plinth.visible=false;
+          studioLights.forEach(light=>{light.visible=false;});
+          faceLights.forEach(light=>{light.visible=true;});
+        }
+        bounds.getCenter(focus);
+        bounds.getSize(extent);
         camera.top=.58*Math.max(.06,extent.y+.13*extent.z,extent.x+.46*extent.z);
         camera.bottom=-camera.top;
         camera.right=camera.top;
         camera.left=-camera.right;
         camera.updateProjectionMatrix();
-        camera.position.copy(focus).add(new T.Vector3(slot==='footwear'?1.3:.53,slot==='footwear'?.38:.12,2.8));
+        const rear=product&&wearables[item].mount==='back';
+        if(product)productKey.position.set(2,3,rear?-3:3);
+        camera.position.copy(focus).add(new T.Vector3(product?1.12:slot==='footwear'?1.3:.53,product?.63:slot==='footwear'?.38:.12,rear?-2.8:2.8));
         camera.lookAt(focus);
-        studioLights.forEach(light=>{light.visible=false;});
-        faceLights.forEach(light=>{light.visible=true;});
         renderer.setClearColor(0x000000,0);
         renderer.setRenderTarget(target);
-        renderer.render(scene,camera);
+        renderer.render(product?productScene:scene,camera);
         renderer.readRenderTargetPixels(target,0,0,size,size,bytes);
         const image=context.createImageData(size,size);
         for(let row=0;row<size;row++)image.data.set(bytes.subarray(row*stride,(row+1)*stride),(size-1-row)*stride);
@@ -190,12 +205,23 @@ export function createWardrobeThumbnails(renderer,scene,studioLights,faceLights,
         renderer.setRenderTarget(savedTarget);
         renderer.setClearColor(clearColor,savedAlpha);
         lights.forEach((light,index)=>{light.visible=visibility[index];});
-        owner.heels.restore();
-        resetPose();
-        owner.applyOutfit(state.clothing);
-        owner.applyAccessories(state.accessories);
-        owner.heels.select(state.clothing.footwear);
-        owner.heels.apply(false);
+        if(product){
+          product.removeFromParent();
+          const materials=new Set();
+          product.traverse(mesh=>{
+            if(!mesh.isMesh)return;
+            mesh.geometry.dispose();
+            materials.add(mesh.material);
+          });
+          for(const material of materials)material.dispose();
+        }else{
+          owner.heels.restore();
+          resetPose();
+          owner.applyOutfit(state.clothing);
+          owner.applyAccessories(state.accessories);
+          owner.heels.select(state.clothing.footwear);
+          owner.heels.apply(false);
+        }
         canvas.dataset.preview=key;
       }
       return true;

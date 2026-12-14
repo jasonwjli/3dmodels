@@ -2,17 +2,63 @@ import * as T from 'three';
 import {fabric} from './fabrics.js';
 
 export const accessoryOptions = {
-  hat: {cap: 'Baseball cap', beanie: 'Knit beanie', santa: 'Santa hat', patrol: 'Patrol cap'},
+  hat: {cap: 'Baseball cap', beanie: 'Knit beanie', santa: 'Santa hat', patrol: 'Patrol cap',
+    academy:'Academy beret','school-sport':'School sports cap',police:'Police peaked cap',military:'Military field cap'},
   eyewear: {clear: 'Clear-frame glasses', shades: 'Sunglasses', partyTint: 'Rose-tinted glasses', goggles: 'Field goggles'},
   wrist: {watch: 'Watch', band: 'Fabric wristband', cuff: 'Silver dress cuff'},
-  belt: {canvas: 'Canvas belt', leather: 'Leather belt', webbing: 'Olive webbing belt'},
+  belt: {canvas: 'Canvas belt', leather: 'Leather belt', webbing: 'Olive webbing belt',
+    police:'Police duty belt',military:'Military field belt'},
   necklace: {chain: 'Short chain', pendant: 'Pendant', drop: 'Crystal drop necklace', silver: 'Silver party chain', snow: 'Snowflake pendant'},
+  pouch: {police:'Police utility pouch',military:'Military canvas pouch'},
+  vest: {police:'Police utility vest',military:'Military field vest'},
 };
 
 export function restoreAccessories(saved) {
   return Object.fromEntries(Object.entries(accessoryOptions).map(([slot, choices]) => [
     slot, Object.hasOwn(choices, saved?.[slot]) ? saved[slot] : 'none',
   ]));
+}
+
+function uniformVestGeometry(torso,design){
+  const {attributes,index}=torso.geometry;
+  const {position,normal,uv,skinIndex,skinWeight}=attributes;
+  const scale=design.height/1.75, margin=.026*scale;
+  const positions=[], normals=[], coordinates=[], joints=[], weights=[], groups=[[],[]], vertices=new Map();
+  const vertex=i=>{
+    if(vertices.has(i))return vertices.get(i);
+    const at=positions.length/3;
+    vertices.set(i,at);
+    const nx=normal.getX(i), ny=normal.getY(i), nz=normal.getZ(i);
+    positions.push(position.getX(i)+nx*margin,position.getY(i)+ny*margin,position.getZ(i)+nz*margin);
+    normals.push(nx,ny,nz);
+    coordinates.push(uv.getX(i),uv.getY(i));
+    for(let j=0;j<4;j++){
+      joints.push(skinIndex.getComponent(i,j));
+      weights.push(skinWeight.getComponent(i,j));
+    }
+    return at;
+  };
+  for(let i=0;i<index.count;i+=3){
+    const a=index.getX(i), b=index.getX(i+1), c=index.getX(i+2);
+    const x=Math.abs(position.getX(a)+position.getX(b)+position.getX(c))/(3*scale*design.shoulders);
+    const y=(position.getY(a)+position.getY(b)+position.getY(c))/(3*scale);
+    const z=(position.getZ(a)+position.getZ(b)+position.getZ(c))/(3*scale);
+    if(y<1.084||y>1.463||x>.160||y>1.31&&x>.133&&Math.abs(z)<.053||
+      y>1.355&&x<.052+(y-1.355)*.19&&z>.021||y>1.437&&x<.062)continue;
+    const pocket=z>.04&&x>.04&&x<.117&&y>1.143&&y<1.241;
+    const binding=y<1.105||x>.145||z>.043&&x<.007||z>.035&&y>1.35&&y<1.367;
+    groups[Number(pocket||binding)].push(vertex(a),vertex(b),vertex(c));
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(coordinates,2));
+  geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4));
+  geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4));
+  geometry.setIndex([...groups[0],...groups[1]]);
+  geometry.addGroup(0,groups[0].length,0);
+  geometry.addGroup(groups[0].length,groups[1].length,1);
+  return geometry;
 }
 
 export function fitAccessories(root, design) {
@@ -88,21 +134,24 @@ export function fitAccessories(root, design) {
   }
 
   for (const id of Object.keys(accessoryOptions.hat)) {
-    const cap = id === 'cap' || id === 'patrol';
+    const cap = ['cap','patrol','school-sport','police','military'].includes(id);
     const group = mount('hat',id,bone('Head'),new T.Vector3(0,bandY,centerZ));
-    const clothMap=fabric(cap?'ripstop':'knit');
-    const cloth = matte({cap:0x283744,beanie:0x704449,patrol:0x4c5236,santa:0xae282d}[id],
+    const clothMap=fabric(cap?'ripstop':id==='academy'?'wool':'knit');
+    const cloth = matte({cap:0x283744,beanie:0x704449,patrol:0x4c5236,santa:0xae282d,academy:0x383854,
+      'school-sport':0x355675,police:0x243149,military:0x626b4f}[id],
       {map:clothMap,bumpMap:clothMap,bumpScale:.0013});
     const dome = add(group,new T.SphereGeometry(1,36,18,0,Math.PI*2,0,Math.PI/2),cloth);
-    dome.scale.set(xRadius,crownHeight+(cap?0:.003*stature),zRadius);
-    const trim=id==='santa'?matte(0xf3e7d4,{map:fabric('knit')}):cloth;
+    dome.scale.set(xRadius*(id==='academy'?1.08:id==='police'?1.055:1),
+      crownHeight+(id==='police'?.010*stature:cap?0:.003*stature),zRadius*(id==='military'?1.045:1));
+    const trim=id==='santa'?matte(0xf3e7d4,{map:fabric('knit')}):
+      id==='academy'?matte(0x252338):id==='police'?matte(0x151e2b):cloth;
     const band = add(group,new T.CylinderGeometry(1,1,(id==='santa'?.019:.010)*stature,36,1,true),trim,0,-.002*stature);
     band.scale.set(xRadius,1,zRadius);
     if (cap) {
-      const brim = add(group,new T.CylinderGeometry(1,1,.0045,36),cloth,0,-.004,zRadius*.98);
-      brim.scale.set(xRadius*.88,1,zRadius*.57);
+      const brim = add(group,new T.CylinderGeometry(1,1,.0045,36),id==='police'?trim:cloth,0,-.004,zRadius*.98);
+      brim.scale.set(xRadius*(id==='police'?.96:.88),1,zRadius*(id==='military'?.47:.57));
       brim.rotation.x=.09;
-      const thread=matte(id==='patrol'?0x737c57:0x697987);
+      const thread=matte(id==='patrol'||id==='military'?0x737c57:id==='school-sport'?0x94b8cf:0x697987);
       for(let panel=0;panel<6;panel++){
         const azimuth=panel*Math.PI/3;
         const seam=Array.from({length:9},(_,i)=>{
@@ -113,6 +162,11 @@ export function fitAccessories(root, design) {
         loop(group,seam,.00065*stature,thread,false);
       }
       add(group,new T.SphereGeometry(.006*stature,12,8),thread,0,crownHeight,0);
+    }
+    if(id==='police'||id==='academy'){
+      const emblem=add(group,new T.CylinderGeometry(.0085*stature,.0085*stature,.002*stature,6),
+        matte(id==='police'?0xb1a37b:0x9c7d6e,{metalness:.3}),0,.017*stature,zRadius*.98);
+      emblem.rotation.x=Math.PI/2;
     }
     if(id==='santa'){
       const tip=add(group,new T.ConeGeometry(.048*stature,.079*stature,28),fabric,.020*stature,crownHeight*.93,-.013*stature);
@@ -183,32 +237,74 @@ export function fitAccessories(root, design) {
   });
   for (const id of Object.keys(accessoryOptions.belt)) {
     const group=mount('belt',id,bone('Spine'),new T.Vector3(0,waist,centerZBelt));
-    const material=matte({canvas:0x5d583e,leather:0x402c27,webbing:0x575741}[id],{side:T.DoubleSide});
-    const width=(id==='leather'?.012:.014)*stature;
-    const positions=[],indices=[];
+    const uniform=id==='police'||id==='military';
+    const clearance=uniform?.010*stature:0;
+    const material=matte({canvas:0x5d583e,leather:0x402c27,webbing:0x575741,police:0x21282e,military:0x616144}[id],
+      {side:T.DoubleSide,map:uniform?fabric('ripstop'):null});
+    const width=(uniform?.015:id==='leather'?.012:.014)*stature;
+    const positions=[],indices=[],uv=[];
     for(let i=0;i<=segments;i++){
       const angle=i*Math.PI*2/segments,index=i%segments;
-      const radius=(radii[(index+segments-1)%segments]+2*radii[index]+radii[(index+1)%segments])/4;
+      const radius=(radii[(index+segments-1)%segments]+2*radii[index]+radii[(index+1)%segments])/4+clearance;
       const x=radius*Math.sin(angle),z=radius*Math.cos(angle);
       positions.push(x,-width/2,z,x,width/2,z);
+      uv.push(i/segments,0,i/segments,1);
       if(i<segments)indices.push(2*i,2*i+2,2*i+1,2*i+2,2*i+3,2*i+1);
     }
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     add(group,geometry,material);
     add(group,new T.BoxGeometry(.026*stature,width*.94,.004*stature),matte(0xa4a097,{metalness:.63}),
-      0,0,radii[0]+.0025*stature);
+      0,0,radii[0]+clearance+.0025*stature);
     const stitch=matte(id==='leather'?0x7e6450:0x979277);
     for(const y of [-width*.32,width*.32]){
       const edges=Array.from({length:segments},(_,i)=>{
         const angle=i*Math.PI*2/segments;
-        const radius=(radii[(i+segments-1)%segments]+2*radii[i]+radii[(i+1)%segments])/4+.0006*stature;
+        const radius=(radii[(i+segments-1)%segments]+2*radii[i]+radii[(i+1)%segments])/4+clearance+.0006*stature;
         return new T.Vector3(Math.sin(angle)*radius,y,Math.cos(angle)*radius);
       });
       loop(group,edges,.00047*stature,stitch);
     }
+  }
+  for(const id of Object.keys(accessoryOptions.pouch)){
+    const angle=id==='police'?-1.00:1.03;
+    const ring=(Math.round(angle/(2*Math.PI)*segments)+segments)%segments;
+    const radius=radii[ring]+.036*stature;
+    const group=mount('pouch',id,bone('Spine'),new T.Vector3(
+      Math.sin(angle)*radius,waist-.045*stature,centerZBelt+Math.cos(angle)*radius));
+    const pouch=new T.Group();
+    pouch.rotation.y=angle;
+    pouch.scale.setScalar(stature);
+    group.add(pouch);
+    const textile=fabric('ripstop');
+    const cloth=matte(id==='police'?0x29333d:0x62684a,{map:textile,bumpMap:textile,bumpScale:.001});
+    const binding=matte(id==='police'?0x151e26:0x353d2e);
+    add(pouch,new T.BoxGeometry(.080,.087,.049),cloth);
+    add(pouch,new T.BoxGeometry(.085,.016,.053),binding,0,.044,0);
+    add(pouch,new T.BoxGeometry(.066,.033,.005),cloth,0,.028,.027);
+    add(pouch,new T.BoxGeometry(.016,.023,.006),binding,0,.015,.030);
+    for(const x of [-.033,.033])add(pouch,new T.BoxGeometry(.003,.061,.0025),binding,x,-.007,.025);
+  }
+  let vestGeometry;
+  function makeVest(id){
+    const group=new T.Group();
+    group.name='vest-'+id;
+    group.visible=false;
+    (pieces.vest??={})[id]=group;
+    torso.parent.add(group);
+    const colors=id==='police'?[0x263441,0x3c4b57]:[0x525b3f,0x777557];
+    const map=fabric('ripstop');
+    const mesh=new T.SkinnedMesh(vestGeometry??=uniformVestGeometry(torso,design),
+      colors.map(color=>matte(color,{map,bumpMap:map,bumpScale:.0014,side:T.DoubleSide})));
+    mesh.position.copy(torso.position);
+    mesh.quaternion.copy(torso.quaternion);
+    mesh.scale.copy(torso.scale);
+    mesh.bind(torso.skeleton,torso.bindMatrix);
+    mesh.frustumCulled=false;
+    group.add(mesh);
   }
   for (const id of Object.keys(accessoryOptions.necklace)) {
     const group=mount('necklace',id,bone('Spine2'),new T.Vector3(0,1.475*stature,.014));
@@ -232,6 +328,7 @@ export function fitAccessories(root, design) {
   }
   return function applyAccessories(value) {
     const selected=restoreAccessories(value);
+    if(selected.vest!=='none'&&!pieces.vest?.[selected.vest])makeVest(selected.vest);
     for(const [slot, options] of Object.entries(pieces)){
       for(const [id, group] of Object.entries(options))group.visible=id===selected[slot];
     }

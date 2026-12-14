@@ -1,0 +1,180 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Invitation-only Valley resident decisions
+Parameters:
+  DeepSeekSecretId:
+    Type: String
+    Description: Secrets Manager secret containing the raw provider API key
+  DeepSeekModel:
+    Type: String
+    Default: deepseek-v4-flash
+  LoginDomainPrefix:
+    Type: String
+    AllowedPattern: '[a-z0-9][a-z0-9-]{0,61}[a-z0-9]'
+    Description: Available Cognito domain prefix in this AWS Region
+  AccountMinuteLimit:
+    Type: Number
+    Default: 6
+    MinValue: 1
+  AccountDailyLimit:
+    Type: Number
+    Default: 120
+    MinValue: 1
+  GlobalDailyLimit:
+    Type: Number
+    Default: 500
+    MinValue: 1
+Resources:
+  InvitePool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Your Valley AI invitation
+          EmailMessage: 'You have been invited to Valley AI at https://helixstar.xyz/valley/. Use the AI sign-in button with username {username} and temporary password {####}.'
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          TemporaryPasswordValidityDays: 3
+  DecisionScope:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref InvitePool
+      Identifier: valley
+      Name: Valley AI
+      Scopes:
+        - ScopeName: decide
+          ScopeDescription: Request a resident decision
+  BrowserClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: DecisionScope
+    Properties:
+      UserPoolId: !Ref InvitePool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, valley/decide]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: ['https://helixstar.xyz/valley/', 'http://localhost:4173/valley.html']
+      LogoutURLs: ['https://helixstar.xyz/valley/', 'http://localhost:4173/valley.html']
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH]
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 10
+      IdTokenValidity: 10
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      RefreshTokenRotation:
+        Feature: ENABLED
+        RetryGracePeriodSeconds: 5
+  LoginDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref InvitePool
+      Domain: !Ref LoginDomainPrefix
+      ManagedLoginVersion: 2
+  LoginBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    DependsOn: LoginDomain
+    Properties:
+      UserPoolId: !Ref InvitePool
+      ClientId: !Ref BrowserClient
+      UseCognitoProvidedValues: true
+  DecisionApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 12
+        ThrottlingRateLimit: 8
+      Auth:
+        DefaultAuthorizer: InvitedResident
+        Authorizers:
+          InvitedResident:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${InvitePool}'
+              audience: [!Ref BrowserClient]
+            AuthorizationScopes: [valley/decide]
+  QuotaTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: bucket
+          AttributeType: S
+      KeySchema:
+        - AttributeName: bucket
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+  DecisionAuditTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: auditDay
+          AttributeType: S
+        - AttributeName: auditEntry
+          AttributeType: S
+      KeySchema:
+        - AttributeName: auditDay
+          KeyType: HASH
+        - AttributeName: auditEntry
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+  DecisionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: character-creator/server/resident-ai/
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Timeout: 23
+      MemorySize: 256
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt QuotaTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:PutItem, dynamodb:UpdateItem]
+              Resource: !GetAtt DecisionAuditTable.Arn
+      Environment:
+        Variables:
+          DEEPSEEK_API_KEY: !Sub '{{resolve:secretsmanager:${DeepSeekSecretId}:SecretString}}'
+          DEEPSEEK_MODEL: !Ref DeepSeekModel
+          QUOTA_TABLE: !Ref QuotaTable
+          DECISION_AUDIT_TABLE: !Ref DecisionAuditTable
+          ACCOUNT_MINUTE: !Ref AccountMinuteLimit
+          ACCOUNT_DAY: !Ref AccountDailyLimit
+          GLOBAL_DAY: !Ref GlobalDailyLimit
+      Events:
+        Decide:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DecisionApi
+            Path: /valley/api/decide
+            Method: POST
+            TimeoutInMillis: 24000
+Outputs:
+  DecisionEndpoint:
+    Value: !Sub 'https://${DecisionApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/valley/api/decide'
+  LoginOrigin:
+    Value: !Sub 'https://${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'
+  BrowserClientId:
+    Value: !Ref BrowserClient
+  InvitePoolId:
+    Value: !Ref InvitePool
+  DecisionAuditTableName:
+    Value: !Ref DecisionAuditTable

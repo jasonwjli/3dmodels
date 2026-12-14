@@ -1,5 +1,5 @@
 const labels={outfit:'Presets',dress:'Dresses',top:'Tops',bottom:'Bottoms',footwear:'Footwear',
-  hat:'Hats',eyewear:'Eyewear',wrist:'Wristwear',belt:'Belts',necklace:'Necklaces',wearables:'Wearables',weapons:'Weapons'};
+  hat:'Hats',eyewear:'Eyewear',wrist:'Wristwear',belt:'Belts',necklace:'Necklaces',pouch:'Pouches',vest:'Vests',wearables:'Wearables',weapons:'Weapons'};
 const pinStorage='character-studio.wardrobe-pins.v1';
 
 function readPins(){
@@ -12,12 +12,10 @@ function readPins(){
 export function bindWardrobeGallery({clothing,accessories,equipment,items,equipped,equip,blocked,thumbnail}){
   const $=id=>document.getElementById(id);
   const categories=$('wardrobe-category'), grid=$('wardrobe-items');
-  const narrow=matchMedia('(max-width:760px) and (orientation:portrait), (max-width:560px)');
-  const short=matchMedia('(max-width:760px) and (max-height:760px), (max-height:430px) and (orientation:landscape)');
-  const sidePanel=matchMedia('(min-width:761px), (orientation:landscape)');
+  const compact=matchMedia('(max-width:760px), (max-width:1050px) and (max-height:520px)');
   let pins=readPins();
   const types={clothing,accessories:()=>accessories,equipment:()=>equipment};
-  let type='clothing', slot='outfit', page=0, categoryKey, pageKey, selected=null;
+  let type='clothing', slot='outfit', page=0, pageSize, categoryKey, pageKey, selected=null;
   const pin=$('wardrobe-pin');
   const pinKey=id=>(type==='equipment'?'equipment':slot)+'/'+id;
   function render(keepSelected=false){
@@ -57,25 +55,27 @@ export function bindWardrobeGallery({clothing,accessories,equipment,items,equipp
       const first=priority(a), second=priority(b);
       return first===second?0:first<second?-1:1;
     });
-    const availableWidth=grid.clientWidth;
-    const availableHeight=grid.clientHeight;
-    const gap=5;
-    const heightPerCell=(availableHeight-gap)/2;
-    const fitsEight=(availableWidth-3*gap)/4>=76&&heightPerCell>=76;
-    const columns=sidePanel.matches?(fitsEight?4:3):narrow.matches?4:3;
-    const widthPerCell=(availableWidth-gap*(columns-1))/columns;
-    const fitted=sidePanel.matches&&availableHeight>0&&widthPerCell>0;
-    const cellSize=fitted?Math.max(1,Math.floor(Math.min(widthPerCell,heightPerCell))):0;
-    const rows=sidePanel.matches||!short.matches?2:1;
+    const mobile=compact.matches;
+    const {width,height}=grid.getBoundingClientRect();
+    const {columnGap,rowGap}=getComputedStyle(grid);
+    const horizontalGap=parseFloat(columnGap)||0;
+    const verticalGap=parseFloat(rowGap)||0;
+    const minimumTile=mobile?48:76;
+    const columns=Math.max(1,Math.floor((width+horizontalGap)/(minimumTile+horizontalGap)));
+    const rows=Math.max(1,Math.floor((height+verticalGap)/(minimumTile+verticalGap)));
+    const widthPerCell=(width-horizontalGap*(columns-1))/columns;
+    const heightPerCell=(height-verticalGap*(rows-1))/rows;
+    const cellSize=Math.max(0,Math.floor(Math.min(widthPerCell,heightPerCell)));
     grid.style.setProperty('--slot-columns',columns);
-    if(fitted)grid.style.setProperty('--tile-size',cellSize+'px');
-    else grid.style.removeProperty('--tile-size');
+    grid.style.setProperty('--tile-size',cellSize+'px');
     const size=columns*rows;
     const pages=Math.max(1,Math.ceil(choices.length/size));
     if(keepSelected){
-      const index=choices.findIndex(([id])=>id===selected);
+      const anchor=selected??(pageSize!==size?grid.firstElementChild?.dataset.item:null);
+      const index=choices.findIndex(([id])=>id===anchor);
       if(index>=0)page=Math.floor(index/size);
     }
+    pageSize=size;
     page=Math.max(0,Math.min(page,pages-1));
     const visible=choices.slice(page*size,(page+1)*size);
     const detail=visible.find(([id])=>id===selected);
@@ -89,9 +89,10 @@ export function bindWardrobeGallery({clothing,accessories,equipment,items,equipp
         card.dataset.item=id;
         card.setAttribute('aria-label',label);
         const source=thumbnail(slot,id);
-        const image=document.createElement(source?'img':type==='equipment'?'span':'canvas');
+        const empty=type==='equipment'&&id==='none';
+        const image=document.createElement(source?'img':empty?'span':'canvas');
         if(source){image.src=source;image.alt='';image.decoding='async';}
-        else if(type==='equipment'){image.className='wardrobe-empty';image.textContent='−';}
+        else if(empty){image.className='wardrobe-empty';image.textContent='−';}
         else{
           image.width=192;
           image.height=192;
@@ -157,10 +158,8 @@ export function bindWardrobeGallery({clothing,accessories,equipment,items,equipp
   }
   $('wardrobe-prev').onclick=()=>{page--;selected=null;render();};
   $('wardrobe-next').onclick=()=>{page++;selected=null;render();};
-  narrow.addEventListener('change',()=>{page=0;selected=null;render();});
-  short.addEventListener('change',()=>{page=0;selected=null;render();});
-  sidePanel.addEventListener('change',()=>render(true));
-  new ResizeObserver(()=>{if(sidePanel.matches)render(true);}).observe(grid);
+  compact.addEventListener('change',()=>render(true));
+  new ResizeObserver(()=>render(true)).observe(grid);
   render();
   return render;
 }

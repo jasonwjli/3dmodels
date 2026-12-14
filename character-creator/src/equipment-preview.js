@@ -3,17 +3,32 @@ import {
   Group, Matrix4, Mesh, MeshStandardMaterial, SkinnedMesh, Uint16BufferAttribute, Vector3,
 } from 'three';
 import {fabric} from './fabrics.js';
+import {crossbodyBackId,crossbodyHipId,wearables,wearableSelection} from './wearables.js';
 
 export const propPoses = ['Standing', 'Kneeling', 'Prone'];
 export const usesBackSlot = name => name === 'MP5' || name === 'Sniper';
 
-export function equipmentAfterSelection(before, name) {
-  if (name === 'none') return {pack:false,weapon:null};
-  if (name === 'Field pack') {
-    return {pack:!before.pack,weapon:!before.pack&&usesBackSlot(before.weapon)?null:before.weapon};
+export function restoreEquipment(saved,props) {
+  const selected=wearableSelection(saved);
+  const name=typeof saved==='string'?saved:saved?.weapon;
+  return {wearables:selected,weapon:props.includes(name)&&!(selected.back&&usesBackSlot(name))?name:null};
+}
+
+export function equipmentAfterSelection(before,slot,name) {
+  const selected={...before.wearables};
+  let weapon=before.weapon;
+  if(slot==='wearables'){
+    if(name==='none')return {wearables:wearableSelection(),weapon};
+    const mount=wearables[name].mount;
+    selected[mount]=selected[mount]===name?null:name;
+    if(name===crossbodyHipId&&selected.hip&&selected.back===crossbodyBackId)selected.back=null;
+    if(selected.back===crossbodyBackId)selected.hip=null;
+    if(selected.back&&usesBackSlot(weapon))weapon=null;
+  }else{
+    weapon=name==='none'||weapon===name?null:name;
+    if(usesBackSlot(weapon))selected.back=null;
   }
-  if (before.weapon === name) return {...before,weapon:null};
-  return {pack:before.pack&&!usesBackSlot(name),weapon:name};
+  return {wearables:selected,weapon};
 }
 
 function makeSling(root, design, right, bone) {

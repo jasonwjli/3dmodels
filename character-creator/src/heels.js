@@ -17,7 +17,12 @@ const shoeShapes={
   christmas:[.021,.045,.045,.046,.80,0x704c35],field:[.022,.057,.044,.045,.76,0x33332a],
   tailcoat:[.009,.012,.027,.034,.24,0x211e23],suit:[.009,.013,.035,.036,.31,0x292324],
   jacket:[.014,.018,.038,.041,.46,0x50382b],
+  academy:[.009,.012,.033,.039,.43,0x342930],
+  office:[.008,.010,.028,.035,.34,0x2d2a31],
+  police:[.018,.061,.040,.044,.54,0x23272c],
+  military:[.023,.075,.047,.047,.79,0x735d43],
 };
+const schoolTrainer={upper:0xe2e2d9,sole:0xcbc7bb,accent:0x3d6284,runner:false,stripes:false};
 
 function sculptedSole(length,width,height,runner){
   const positions=[],indices=[];
@@ -137,9 +142,9 @@ export function fitHeels(root, design) {
       if(footwear===id)return;
       for(const entry of feet){
         for(const [key,shoe] of entry.shoes)shoe.visible=key===id;
-        if((Object.hasOwn(shoeShapes,id)||Object.hasOwn(sportShoes,id))&&!entry.shoes.has(id)){
+        if((Object.hasOwn(shoeShapes,id)||Object.hasOwn(sportShoes,id)||id==='school-sport')&&!entry.shoes.has(id)){
           const {foot,matrix,joint,toes,toePoints}=entry;
-          const sport=sportShoes[id];
+          const sport=sportShoes[id]??(id==='school-sport'?schoolTrainer:null);
           const [thick,cuff,nose,width,roughness,color]=sport
             ?[sport.runner?.023:.012,sport.runner?.017:.022,sport.runner?.048:.036,sport.runner?.044:.047,sport.runner?.82:.47,sport.upper]
             :shoeShapes[id];
@@ -203,7 +208,18 @@ export function fitHeels(root, design) {
             const shaft=s(new T.CylinderGeometry(1,1,cuff*1.7*stature,24,1,true),leather,joint.x,(.058+cuff*.5)*stature,joint.z-.005);
             shaft.scale.set(width*.89*stature,1,width*1.12*stature);
           }
-          for(let lace=0;lace<(cuff>.029?5:3);lace++){
+          if(id==='academy'){
+            const saddle=s(new T.SphereGeometry(1,20,10),trim,toes.x,.051*stature,center+.013*stature);
+            saddle.scale.set(width*.92*stature,.010*stature,.017*stature);
+            s(new T.BoxGeometry(.020*stature,.003*stature,.003*stature),leather,toes.x,.061*stature,center+.014*stature);
+          }
+          if(id==='office'){
+            const heel=s(new T.CylinderGeometry(.017*stature,.014*stature,.011*stature,12),rubber,
+              toes.x,.0055*stature,center-length*.62);
+            heel.scale.set(1,1,.87);
+          }
+          const laceCount=id==='academy'||id==='office'?0:cuff>.029?5:3;
+          for(let lace=0;lace<laceCount;lace++){
             const line=s(new T.CylinderGeometry(.0016,.0016,width*.89,8),trim,toes.x,
               (.058+cuff*.50-lace*.0024)*stature,center+.007*lace);
             line.rotation.z=Math.PI/2;
@@ -211,7 +227,7 @@ export function fitHeels(root, design) {
           const heelLoop=s(new T.TorusGeometry(.007*stature,.0018*stature,6,12),trim,toes.x,
             (.058+cuff*.23)*stature,center-length*.76);
           heelLoop.scale.y=.64;
-          if(sport?.runner||['trail','field','workwear'].includes(id)){
+          if(sport?.runner||['trail','field','workwear','police','military'].includes(id)){
             const tread=new T.MeshStandardMaterial({color:0x242222,roughness:.95});
             for(let i=0;i<4;i++){
               const lug=s(new T.BoxGeometry(width*1.29*stature,.004*stature,.010*stature),

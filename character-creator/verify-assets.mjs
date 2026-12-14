@@ -1,23 +1,46 @@
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {AnimationMixer, Box3, Group, LoopOnce, Vector3} from 'three';
+import {AnimationMixer,Box3,BufferGeometry,DoubleSide,Float32BufferAttribute,Group,LoopOnce,Mesh,
+  MeshBasicMaterial,Raycaster,Vector3} from 'three';
+import {characters} from './src/characters.js';
+import {fieldPackMount} from './src/field-pack.js';
 import {blendNeckSkin} from './src/neck-blend.js';
 import {isolateWardrobeItem} from './src/wardrobe-thumbnails.js';
 import {ConvexHull} from 'three/addons/math/ConvexHull.js';
-import {fitWardrobe, outfits, resolveOutfit, restoreClothing} from './src/outfits.js';
+import {OBB} from 'three/addons/math/OBB.js';
+import {clothingChoices,fitWardrobe,outfitPresets,outfits,resolveOutfit,restoreClothing,wardrobeBody} from './src/outfits.js';
 import {accessoryOptions, fitAccessories, restoreAccessories} from './src/accessories.js';
 import {dresses, separateBottoms, skirtStyles} from './src/skirts.js';
 import {fitHeels, sportShoes} from './src/heels.js';
 import {isWebAnimation,movementNames,webPropNames} from './retarget-movement.mjs';
 import {generatedModels,generatedPublic} from './asset-paths.mjs';
-import {equipmentAfterSelection,makeStowMounts,placeWeapon} from './src/equipment-preview.js';
+import {equipmentAfterSelection,makeStowMounts,placeWeapon,restoreEquipment} from './src/equipment-preview.js';
+import {createWearable,crossbodyBackId,crossbodyHipId,fieldPackId,wearables} from './src/wearables.js';
 
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async()=>({width:1,height:1});
-assert.deepEqual(equipmentAfterSelection({pack:true,weapon:null},'MP5'),{pack:false,weapon:'MP5'});
-assert.deepEqual(equipmentAfterSelection({pack:false,weapon:'Sniper'},'Field pack'),{pack:true,weapon:null});
-assert.deepEqual(equipmentAfterSelection({pack:true,weapon:null},'Pistol'),{pack:true,weapon:'Pistol'});
+const equipped=restoreEquipment({pack:true,weapon:'Pistol'},webPropNames);
+assert.deepEqual(equipped,{wearables:{back:fieldPackId,chest:null,waist:null,hip:null},weapon:'Pistol'});
+assert.deepEqual(restoreEquipment(fieldPackId,webPropNames).wearables,equipped.wearables);
+let gear=equipped;
+for(const id of ['academy-pack',crossbodyHipId,'waist-pack'])gear=equipmentAfterSelection(gear,'wearables',id);
+assert.deepEqual(gear,{wearables:{back:'academy-pack',chest:null,waist:'waist-pack',hip:crossbodyHipId},weapon:'Pistol'});
+assert.deepEqual(restoreEquipment(JSON.parse(JSON.stringify(gear)),webPropNames),gear);
+assert.deepEqual(restoreEquipment({wearables:{back:'academy-pack',chest:crossbodyHipId,waist:'waist-pack'},weapon:'Pistol'},webPropNames),gear);
+const chestPack=equipmentAfterSelection(gear,'wearables','chest-pack');
+assert.deepEqual(chestPack,{...gear,wearables:{...gear.wearables,chest:'chest-pack'}});
+assert.deepEqual(equipmentAfterSelection(chestPack,'wearables','chest-pack').wearables,{...gear.wearables,chest:null});
+assert.deepEqual(equipmentAfterSelection(gear,'wearables','none'),restoreEquipment('Pistol',webPropNames));
+assert.deepEqual(equipmentAfterSelection(gear,'weapons','none'),{...gear,weapon:null});
+const stowed=equipmentAfterSelection(gear,'weapons','MP5');
+assert.deepEqual(stowed,{wearables:{...gear.wearables,back:null},weapon:'MP5'});
+assert.deepEqual(equipmentAfterSelection(stowed,'wearables','hiking-pack'),{wearables:{...gear.wearables,back:'hiking-pack'},weapon:null});
+const rearBag=equipmentAfterSelection(chestPack,'wearables',crossbodyBackId);
+assert.deepEqual(rearBag,{...chestPack,wearables:{...chestPack.wearables,back:crossbodyBackId,hip:null}});
+assert.deepEqual(equipmentAfterSelection(rearBag,'wearables',crossbodyHipId).wearables,{...chestPack.wearables,back:null});
+assert.deepEqual(equipmentAfterSelection(rearBag,'wearables','academy-pack').wearables,{...rearBag.wearables,back:'academy-pack'});
+assert.deepEqual(restoreEquipment(JSON.parse(JSON.stringify(rearBag)),webPropNames),rearBag);
 assert.equal(resolveOutfit('training'),'training');
 assert.equal(resolveOutfit('tracksuit'),'tracksuit');
 assert.equal(resolveOutfit('missing'),'trail');
@@ -27,6 +50,16 @@ assert.deepEqual(restoreClothing({top:'christmas',bottom:'party-skirt',footwear:
 assert.deepEqual(restoreClothing({top:'casual',bottom:'missing',footwear:'workwear'}),{top:'casual',bottom:'trail',footwear:'workwear'});
 assert.equal(restoreAccessories({hat:'missing',wrist:'watch'}).wrist,'watch');
 assert.equal(restoreAccessories({hat:'missing'}).hat,'none');
+const uniformSets=['academy','school-sport','office','police','military'];
+for(const id of uniformSets){
+  assert.ok(outfitPresets[id]);
+  for(const slot of ['top','bottom','footwear']){
+    assert.equal(restoreClothing(null,id)[slot],id);
+    assert.ok(clothingChoices(slot).some(([item,label])=>item===id&&label));
+  }
+}
+assert.deepEqual(restoreClothing(null,'office-skirt-set'),{top:'office',bottom:'office-skirt',footwear:'office'});
+assert.deepEqual(restoreClothing(null,'academy-skirt-set'),{top:'academy',bottom:'academy-skirt',footwear:'academy'});
 const loader=new GLTFLoader();
 async function load(file){
   const data=await fs.readFile(file instanceof URL?file:new URL(file,generatedModels));
@@ -149,6 +182,148 @@ for(const clip of ['Idle','Walk','Run in place','Swim breaststroke','Tread water
   assert(pack.getWorldPosition(new Vector3()).toArray().every(Number.isFinite),clip+' pack position');
 }
 console.log('Field pack dimensions, PBR maps, and attachment through five previews passed.');
+
+function posedSurface(source,appearance){
+  const geometry=new BufferGeometry().setIndex(source.geometry.index);
+  const positions=new Float32BufferAttribute(new Float32Array(source.geometry.attributes.position.count*3),3);
+  geometry.setAttribute('position',positions);
+  const mesh=new Mesh(geometry,appearance), point=new Vector3();
+  return {mesh,update(){
+    for(let i=0;i<positions.count;i++){
+      source.getVertexPosition(i,point).applyMatrix4(source.matrixWorld);
+      positions.setXYZ(i,point.x,point.y,point.z);
+    }
+    geometry.computeBoundingSphere();
+  }};
+}
+
+const rayMaterial=new MeshBasicMaterial({side:DoubleSide});
+const ray=new Raycaster(), towardBody=new Vector3(0,0,-1);
+const strapCenter=(strap,row)=>strap.getVertexPosition(row*9,new Vector3())
+  .add(strap.getVertexPosition(row*9+4,new Vector3())).multiplyScalar(.5).applyMatrix4(strap.matrixWorld);
+function compartmentBounds(model){
+  const compartment=model.getObjectByName('Main compartment');
+  if(!compartment.geometry.boundingBox)compartment.geometry.computeBoundingBox();
+  return new OBB().fromBox3(compartment.geometry.boundingBox).applyMatrix4(compartment.matrixWorld);
+}
+for(const design of Object.values(characters)){
+  const {scene:root,animations}=await load(design.file);
+  const body=wardrobeBody(root), apply=fitWardrobe(root,design);
+  const accessories=fitAccessories(root,design);
+  const cloth=root.getObjectByName('Fitted garment layers');
+  const mount=fieldPackMount(root,design), {scene:bag}=await load('field-pack.glb');
+  mount.local.decompose(bag.position,bag.quaternion,bag.scale);
+  mount.rig.add(bag);
+  const {harness,refit}=mount.attach(bag);
+  assert.equal(harness.children.length,2);
+  const player=new AnimationMixer(root);
+  const generated=[];
+  for(const [id,item] of Object.entries(wearables)){
+    if(id===fieldPackId)continue;
+    const model=createWearable(id);
+    let fit;
+    if(id===crossbodyHipId||id===crossbodyBackId)fit=mount.attachCrossbody(model,id===crossbodyBackId);
+    else if(item.mount==='back'){
+      mount.local.decompose(model.position,model.quaternion,model.scale);
+      mount.rig.add(model);
+      fit=mount.attach(model);
+    }else fit=mount.attachFront(model,id);
+    generated.push({id,item,model,...fit});
+  }
+  const findModel=id=>generated.find(piece=>piece.id===id).model;
+  const hipBag=findModel(crossbodyHipId), waistBag=findModel('waist-pack'), chestBag=findModel('chest-pack');
+  const joint=name=>body.skeleton.bones.find(bone=>bone.name.replace(/[:_]/g,'')==='mixamorig'+name);
+  const forearm=joint('LeftForeArm'), hand=joint('LeftHand'), fingers=joint('LeftHandMiddle2');
+  const surfaces=[posedSurface(body,rayMaterial),posedSurface(cloth,rayMaterial)];
+  for(const outfit of ['training','jacket','police']){
+    const clothing=restoreClothing(null,outfit);
+    apply(clothing);
+    const gear=outfit==='police'?{vest:'police'}:{};
+    accessories(gear);
+    refit(clothing,gear);
+    for(const piece of generated)piece.refit(clothing,gear,true);
+    if(gear.vest)surfaces.push(posedSurface(root.getObjectByName('vest-'+gear.vest).children[0],rayMaterial));
+    player.stopAllAction();
+    root.updateMatrixWorld(true);
+    for(const surface of surfaces)surface.update();
+    const torsoMeshes=surfaces.map(item=>item.mesh);
+    for(const strap of harness.children){
+      const sign=strap.name.includes('left')?1:-1;
+      const crest=strapCenter(strap,17), flank=strapCenter(strap,54);
+      ray.set(new Vector3(crest.x,crest.y+.2,crest.z),new Vector3(0,-1,0));
+      const shoulderSurface=ray.intersectObjects(torsoMeshes,false)[0];
+      assert.ok(shoulderSurface&&crest.y>=shoulderSurface.point.y,
+        design.label+' '+outfit+' strap passes over the shoulder');
+      ray.set(new Vector3(flank.x+sign*.3,flank.y,flank.z),new Vector3(-sign,0,0));
+      const sideSurface=ray.intersectObjects(torsoMeshes,false)[0];
+      assert.ok(!sideSurface||(flank.x-sideSurface.point.x)*sign>=-.004,
+        design.label+' '+outfit+' strap wraps around the side');
+    }
+    for(const clip of ['Idle','Walk','Run in place']){
+      player.stopAllAction();
+      const action=player.clipAction(animations.find(animation=>animation.name===clip)).reset().play();
+      for(let frame=0;frame<3;frame++){
+        player.update(action.getClip().duration/3);
+        root.updateMatrixWorld(true);
+        for(const surface of surfaces)surface.update();
+        for(const strap of harness.children){
+          const sign=strap.name.includes('left')?1:-1;
+          assert.ok(strapCenter(strap,0).distanceTo(bag.localToWorld(new Vector3(sign*.063,.092,.035)))<.001);
+          assert.ok(strapCenter(strap,64).distanceTo(bag.localToWorld(new Vector3(sign*.106,-.175,.033)))<.001);
+          for(const row of [33,38,42]){
+            const point=strapCenter(strap,row);
+            ray.set(new Vector3(point.x,point.y,point.z+.5),towardBody);
+            const surface=ray.intersectObjects(torsoMeshes,false)[0];
+            assert.ok(!surface||point.z>=surface.point.z-.004,
+              design.label+' '+outfit+' '+clip+' front shoulder strap stays visible');
+          }
+        }
+        for(const {id,item,model,harness:strap} of generated){
+          const bounds=new Box3().setFromObject(model);
+          assert.ok(!bounds.isEmpty(),id+' has wearable geometry');
+          assert.ok(bounds.min.toArray().every(Number.isFinite),id+' follows the rig');
+          if(id===crossbodyHipId||id===crossbodyBackId){
+            const ends=[strapCenter(strap,0),strapCenter(strap,64)];
+            for(const sign of [-1,1]){
+              const anchor=model.localToWorld(new Vector3(sign*.076,.047,.006));
+              assert.ok(Math.min(...ends.map(point=>point.distanceTo(anchor)))<.001,
+                design.label+' '+clip+' '+id+' strap stays attached at both ends');
+            }
+          }else if(item.mount==='back'){
+            for(const piece of strap.children){
+              const sign=piece.name.includes('left')?1:-1;
+              assert.ok(strapCenter(piece,0).distanceTo(model.localToWorld(new Vector3(sign*.063,.092,.035)))<.001);
+            }
+          }else{
+            for(const row of item.mount==='waist'?[0,4,60]:[51,57,64]){
+              const point=strapCenter(strap,row);
+              ray.set(new Vector3(point.x,point.y,point.z+.5),towardBody);
+              const surface=ray.intersectObjects(torsoMeshes,false)[0];
+              assert.ok(!surface||point.z>=surface.point.z-.010,
+                design.label+' '+outfit+' '+clip+' '+id+' front strap stays outside the torso');
+            }
+          }
+        }
+        const hipBounds=compartmentBounds(hipBag);
+        const waistBounds=compartmentBounds(waistBag);
+        const chestBounds=compartmentBounds(chestBag);
+        assert.ok(!hipBounds.intersectsOBB(waistBounds)&&!hipBounds.intersectsOBB(chestBounds),
+          design.label+' '+outfit+' '+clip+' hip bag clears the waist and chest packs');
+        assert.ok(!chestBounds.intersectsOBB(waistBounds),design.label+' '+outfit+' '+clip+' chest pack clears the waist pack');
+        const wrist=hand.getWorldPosition(new Vector3());
+        for(const point of [forearm.getWorldPosition(new Vector3()).lerp(wrist,.7),wrist,fingers.getWorldPosition(new Vector3())]){
+          assert.ok(hipBounds.clampPoint(point,new Vector3()).distanceTo(point)>.025,
+            design.label+' '+outfit+' '+clip+' hip bag clears the arm swing');
+        }
+      }
+    }
+  }
+  for(const surface of surfaces)surface.mesh.geometry.dispose();
+}
+rayMaterial.dispose();
+console.log('Both Field Pack straps stay attached on four characters through three motions, including over the police vest.');
+console.log('Wearables, including both crossbody placements, follow all four rigs through Idle, Walk, and Run.');
+
 const shoulders=['LeftArm','RightArm'].map(name=>field.scene.getObjectByName('mixamorig'+name) ??
   field.scene.getObjectByName('mixamorig:'+name));
 assert(shoulders.every(Boolean),'Shoulder measurements require both upper arm joints');
@@ -345,6 +520,14 @@ function verifyWardrobe(root,body,design,mixer,clips){
       assert(bone.getWorldPosition(new Vector3()).equals(before));
       assert([1,2,3].every(slot=>body.geometry.groups.some(group=>group.materialIndex===slot&&group.count>0)),
         id+' top, bottom and footwear render');
+      if(uniformSets.includes(id)){
+        assert.ok(garment.geometry.groups.some(group=>group.materialIndex===7&&group.count),
+          id+' uniform trim is modeled');
+        shoes.select(id);
+        const thumbnail=isolateWardrobeItem(root,'footwear',id,restoreClothing(null,id));
+        assert.ok(!thumbnail.bounds.isEmpty(),id+' has isolated shoe geometry for the thumbnail');
+        thumbnail.restore();
+      }
     }
     outfit({top:'street',bottom:'training',footwear:'workwear'});
     assert.equal(action.time,time);
@@ -375,7 +558,9 @@ function verifyWardrobe(root,body,design,mixer,clips){
       for(const option of Object.keys(choices)){
         accessories({[slot]:option});
         const attached=root.getObjectByName(slot+'-'+option);
-        assert(attached?.visible&&attached.parent.isBone);
+        assert(attached?.visible);
+        if(slot==='vest')assert(attached.children.some(mesh=>mesh.isSkinnedMesh&&mesh.skeleton===body.skeleton));
+        else assert(attached.parent.isBone);
         assert.equal(action.time,time);
         assert(bone.getWorldPosition(new Vector3()).equals(before));
       }

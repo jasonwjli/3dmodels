@@ -3,6 +3,7 @@ import {DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRG
 const cache=new Map();
 const weave={
   jersey:(x,y)=>Math.cos(x*1.57)*Math.sin(y*1.57),
+  cotton:(x,y)=>.34*(Math.cos(x*Math.PI/2)+Math.sin(y*Math.PI/2)),
   knit:(x,y)=>.65*Math.sin(x*Math.PI/4)+.35*Math.cos((y+x*.4)*Math.PI/3),
   denim:(x,y)=>Math.sin((x+y*2)*Math.PI/4),
   ripstop:(x,y)=>x%8===0||y%8===0?.8:-.3,
