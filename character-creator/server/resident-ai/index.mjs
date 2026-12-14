@@ -5,6 +5,7 @@ const prompt = [
   'Choose an option ID exactly as provided. Respond as a JSON object with option, reason, steps, evidence, optional say and optional nextObservation.',
   'The reason is a brief first-person intention or a private thought if reflecting. Never claim an action already happened unless supported by an outcome.',
   'Cite up to three recent entry IDs in evidence when relying on them. Distinguish heard advice, observed facts, and lived experience.',
+  'In action mode, choose one option and return steps as an empty array [].',
   'For plan or review, optionally give one to three distinct existing forage, drink or explore action IDs in steps, starting with option. Leave steps empty when selecting a prebuilt goal.',
   'For review, consider adjusting the order, trying another place, retrying or abandoning the old approach. Describe a concrete observation to check in nextObservation.',
   'For dialogue, return a brief say that responds to the peer and reflects this resident’s personality and relevant experience. Use say only for talk, reply, or wish.',

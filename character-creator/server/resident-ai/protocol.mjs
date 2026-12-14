@@ -17,7 +17,10 @@ export function validateRequest(request) {
 
 export function validateDecision(request, decision) {
   if (!decision || typeof decision !== 'object') return null;
-  const {option, steps = [], evidence = []} = decision;
+  const {option, steps: suppliedSteps = [], evidence = []} = decision;
+  const echoedOption = request.mode === 'action' && Array.isArray(suppliedSteps) &&
+    suppliedSteps.length === 1 && suppliedSteps[0] === option;
+  const steps = echoedOption ? [] : suppliedSteps;
   const options = new Map(request.context.options.map(item => [item.id, item]));
   const sources = new Set(request.context.recent.map(item => item.id));
   if (!options.has(option) || !Array.isArray(steps) || steps.length > 3 ||

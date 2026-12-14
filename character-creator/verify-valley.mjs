@@ -1886,9 +1886,9 @@ try{
   assert.deepEqual(await weatherUnavailable.json(),{available:false});
   assert.equal((await request('updates',{headers:{Origin:'https://example.com'}})).status,403);
   assert.equal((await request('updates')).status,200);
-  const decide=(authorization=true)=>fetch(origin+'/valley/api/decide',{method:'POST',
+  const decide=(authorization=true,body=decisionBody)=>fetch(origin+'/valley/api/decide',{method:'POST',
     headers:{'Content-Type':'application/json',...(authorization?{Authorization:'Bearer mock-access-token'}:{})},
-    body:JSON.stringify(decisionBody)});
+    body:JSON.stringify(body)});
   const unsigned=await decide(false);
   assert.equal(unsigned.status,401);
   assert.equal((await unsigned.json()).code,'sign_in_required');
@@ -1916,8 +1916,8 @@ try{
   assert.equal(auditUpdate.ExpressionAttributeValues[':outcome'].S,'success');
   assert.equal(auditUpdate.ExpressionAttributeValues[':result'].M.output.S,rawModelReply);
   assert.deepEqual(JSON.parse(auditUpdate.ExpressionAttributeValues[':result'].M.decision.S),modelDecision);
-  const verifyError=async(status,code)=>{
-    const response=await decide();
+  const verifyError=async(status,code,body)=>{
+    const response=await decide(true,body);
     assert.equal(response.status,status);
     assert.equal((await response.json()).code,code);
   };
@@ -1964,6 +1964,25 @@ try{
   const slowDecision=await decide();
   assert.equal(slowDecision.status,200,'a valid decision can exceed the old provider deadline');
   assert.deepEqual(await slowDecision.json(),{id:decisionBody.id,...modelDecision});
+  providerDelay=0;
+  const singleAction={...decisionBody,id:crypto.randomUUID(),mode:'action'};
+  const reply={type:'json_object',option:'spring',reason:'I’ll drink at the spring.',steps:['spring'],
+    evidence:['events:water'],say:'I’ll drink first.'};
+  rawModelReply=JSON.stringify(reply);
+  const singleResult=await decide(true,singleAction);
+  assert.equal(singleResult.status,200);
+  const accepted=await singleResult.json();
+  assert.deepEqual(accepted,{id:singleAction.id,option:'spring',reason:reply.reason,steps:[],evidence:reply.evidence});
+  const singleAudit=completedAudits.at(-1).ExpressionAttributeValues;
+  assert.equal(singleAudit[':outcome'].S,'success');
+  assert.equal(singleAudit[':result'].M.output.S,rawModelReply);
+  const {id,...normalized}=accepted;
+  assert.deepEqual(JSON.parse(singleAudit[':result'].M.decision.S),normalized);
+  for(const rejected of [{steps:['spring','grove']},{steps:['grove']},
+    {option:'unknown',steps:['unknown']},{evidence:['unknown']}]){
+    rawModelReply=JSON.stringify({...reply,...rejected});
+    await verifyError(502,'invalid_decision',{...singleAction,id:crypto.randomUUID()});
+  }
   const stored=JSON.stringify({reservations,completedAudits,logs});
   assert.ok(!stored.includes('invited-user')&&!stored.includes('mock-access-token')&&!stored.includes('test-provider-secret'));
 }finally{
