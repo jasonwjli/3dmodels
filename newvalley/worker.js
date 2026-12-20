@@ -1,3 +1,4 @@
+import {localStatus,describeFailure} from './connection.js'
 import {activityCSV} from './activity.js'
 let sent=-1,force=true
 import {create,tick,context,validate,accept,cell,observe,scenario} from './world.js'
@@ -80,15 +81,26 @@ try{
   reset()
   indicator('自动存档不可用，当前为临时世界')
 }
-await fetch('/status').then(r=>r.json()).then(data=>{
-  interval=data.intervalMs;usage=data.usage;model=data.model;enabled=data.enabled
-  if(enabled)status='AI 待命'
-}).catch(()=>{status="离线 · 本地决策"})
+let connectionError='',checking=false
+async function reconnect(){
+  if(checking)return
+  checking=true
+  try{
+    const data=await localStatus()
+    interval=data.intervalMs;usage=data.usage;model=data.model;enabled=data.enabled
+    connectionError=''
+    status=enabled?'AI 待命':'本地决策'
+  }catch(e){
+    enabled=false
+    connectionError=status=e.message
+  }finally{checking=false}
+}
+await reconnect()
 function queue(){
   return w.people.slice(cursor).concat(w.people.slice(0,cursor)).filter(p=>!p.plan.length&&!p.reply)
 }
 function think(p){
-  if(active||performance.now()<available)return false
+  if(checking||active||performance.now()<available)return false
   const controller=active=new AbortController()
   available=performance.now()+interval
   p.waiting=true
@@ -114,9 +126,10 @@ function think(p){
       cursor=(w.people.indexOf(p)+1)%w.people.length
       tries=0
       status='AI 已连接'
-    }).catch(e=>{
+    }).catch(async e=>{
       if(epoch!==token)return
-      const reason=e.name==='TimeoutError'?'超时':e.message
+      const reason=await describeFailure(e)
+      if(epoch!==token)return
       w.history.push({time:w.time,name:p.name,mode:w.mode,error:reason})
       if(w.mode==='C'){
         if(e.retry===false||++tries>=2||reason.includes('预算'))failure=reason
@@ -132,7 +145,8 @@ function think(p){
 function gate(){
   if(w.days&&w.time>=w.days*240&&frame%200===0){failure='实验结束';return true}
   if(w.mode!=='C')return false
-  if(!enabled)failure='请配置 DeepSeek 并重启'
+  if(checking)return true
+  if(!enabled)failure=connectionError||'请配置 DeepSeek 并重启'
   if(failure)return true
   for(const p of w.people){
     if(p.reply){accept(w,p,p.reply);w.history.at(-1).frame=frame;delete p.reply;dirty=true}
@@ -169,7 +183,7 @@ onmessage=({data})=>{
   if(data.activity)return postMessage({csv:activityCSV(w),fileMode:w.mode})
   if(data.export)return postMessage({report:{scene:w.scene,seed:w.initialSeed,days:w.days,time:w.time,frame,mode:w.mode,model,usage,
     history:w.history,people:w.people.map(({name,decisions,visited,experiences,messages,sheltered})=>({name,decisions,sheltered,tiles:visited.length,experiences,messages}))}})
-  if(data.retry){failure='';tries=0}
+  if(data.retry&&!active){failure='';tries=0;status='检查本地服务';reconnect()}
   if(data.mode&&data.mode!==w.mode){
     reset({world:w,body:b.save(),frame})
     w.mode=data.mode

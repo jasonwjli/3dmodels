@@ -145,3 +145,16 @@ test('DeepSeek errors distinguish authentication, billing, throttling and trunca
   assert.equal((await read('{"goal":"test"}')).plan.goal,'test')
   assert.equal(usage.output,12)
 })
+
+import {describeFailure} from './connection.js'
+test('distinguishes local outage, interrupted request and provider error without model calls',async()=>{
+  const offline=async()=>{throw TypeError('Failed to fetch')}
+  const online=async path=>{
+    assert.equal(path,'/status')
+    return Response.json({enabled:true,intervalMs:5000})
+  }
+  const error=TypeError('Failed to fetch')
+  assert.match(await describeFailure(error,offline),/无法连接本地/)
+  assert.match(await describeFailure(error,online),/本地服务在线/)
+  assert.equal(await describeFailure(Error('DeepSeek 402'),offline),'DeepSeek 402')
+})
