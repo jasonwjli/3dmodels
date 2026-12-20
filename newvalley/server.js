@@ -1,5 +1,13 @@
 import http from 'node:http'
 import {readFile,access,constants} from 'node:fs/promises'
+import {loadEnvFile} from 'node:process'
+
+try{
+  loadEnvFile(new URL('.env.local',import.meta.url))
+}catch(error){
+  if(error.code!=='ENOENT')throw error
+}
+
 const {DEEPSEEK_API_KEY:key,DEEPSEEK_MODEL:model,PORT=4173}=process.env
 const files=['index.html','style.css','main.js','map-view.js','worker.js','world.js','physics.js',
   'node_modules/three/build/three.module.js','node_modules/three/build/three.core.js',
