@@ -40,6 +40,10 @@ const cognition=prompt+' 可用 wait 等待约5秒。share 可带 message 和 to
 
 http.createServer(async(req,res)=>{
   const send=(code,data)=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(data))
+  const fail=(code,error,retry=true)=>{
+    console.warn("[New Valley]",code,error)
+    return send(code,{error,retry})
+  }
   try{
     if(!['localhost:'+PORT,'127.0.0.1:'+PORT].includes(req.headers.host))return send(403,{})
     if(req.url==='/status')return send(200,{enabled:!!(key&&model),intervalMs,model,usage:stats()})

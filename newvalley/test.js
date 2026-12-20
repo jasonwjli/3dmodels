@@ -158,3 +158,39 @@ test('distinguishes local outage, interrupted request and provider error without
   assert.match(await describeFailure(error,online),/本地服务在线/)
   assert.equal(await describeFailure(Error('DeepSeek 402'),offline),'DeepSeek 402')
 })
+
+import http from 'node:http'
+import {Readable} from 'node:stream'
+
+test('model network failure returns JSON and leaves the server available',async t=>{
+  const env=process.env
+  process.env={...env,PORT:'4173',DEEPSEEK_API_KEY:'fake',DEEPSEEK_MODEL:'fake',
+    AI_DAILY_REQUEST_LIMIT:'0',AI_REQUEST_INTERVAL_MS:'1'}
+  t.after(()=>{process.env=env})
+  let handle
+  t.mock.method(http,'createServer',handler=>{
+    handle=handler
+    return {listen(){}}
+  })
+  t.mock.method(globalThis,'fetch',async()=>{
+    throw new TypeError('fetch failed',{cause:{code:'ENOTFOUND'}})
+  })
+  await import('./server.js')
+  async function request(url,body='{}'){
+    const req=Object.assign(Readable.from([body]),{url,method:'POST',
+      headers:{host:'127.0.0.1:4173',origin:'http://127.0.0.1:4173'}})
+    const res={writeHead(code){this.code=code;return this},end(text){this.data=JSON.parse(text)}}
+    await handle(req,res)
+    return res
+  }
+  const failure=await request('/v2/think')
+  assert.equal(failure.code,502)
+  assert.match(failure.data.error,/ENOTFOUND/)
+  assert.equal(failure.data.retry,true)
+  const status=await request('/status')
+  assert.equal(status.code,200)
+  assert.equal(status.data.usage.busy,false)
+  const oversized=await request('/think','x'.repeat(24001))
+  assert.equal(oversized.code,413)
+  assert.equal(oversized.data.retry,false)
+})
