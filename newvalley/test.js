@@ -126,3 +126,22 @@ test('CSV retains full history, links AI steps and quotes spreadsheet input',()=
   assert.ok(csv.includes("'=1+1,"+'""测试""'))
   assert.ok(csv.includes('"成功"'))
 })
+
+import {readModel} from './model-response.js'
+test('DeepSeek errors distinguish authentication, billing, throttling and truncated replies',async()=>{
+  const usage={input:0,output:0}
+  for(const status of [401,402,429,503]){
+    const result=await readModel(new Response('private',{status}),usage)
+    assert.ok(result.error.includes(String(status)))
+    assert.ok(!result.error.includes('private'))
+    assert.equal(result.retry,status>=429)
+  }
+  const read=(content,finish_reason='stop')=>readModel(Response.json({
+    choices:[{message:{content},finish_reason}],usage:{completion_tokens:3}
+  }),usage)
+  assert.match((await read('','length')).error,/截断/)
+  assert.match((await read('')).error,/空内容/)
+  assert.match((await read('bad')).error,/JSON/)
+  assert.equal((await read('{"goal":"test"}')).plan.goal,'test')
+  assert.equal(usage.output,12)
+})

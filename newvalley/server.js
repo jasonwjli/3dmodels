@@ -1,3 +1,4 @@
+import {readModel} from './model-response.js'
 import http from 'node:http'
 import {readFile,access,constants} from 'node:fs/promises'
 import {loadEnvFile} from 'node:process'
@@ -45,11 +46,11 @@ http.createServer(async(req,res)=>{
     if(req.url==='/v2/usage')return send(200,stats())
     if(['/think','/v2/think'].includes(req.url)){
       if(req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host)return send(403,{})
-      if(!key||!model)return send(503,{})
+      if(!key||!model)return fail(503,'请配置 DeepSeek 密钥和模型并重启',false)
       let content=''
       for await(const chunk of req.setEncoding('utf8')){
         content+=chunk
-        if(content.length>24000)return send(413,{})
+        if(content.length>24000)return fail(413,'居民上下文过长',false)
       }
       const current=stats()
       if(busy||current.retryMs)return send(429,current)
@@ -64,11 +65,8 @@ http.createServer(async(req,res)=>{
         method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
         body:JSON.stringify({model,messages:[{role:'system',content:req.url==="/think"?prompt:cognition},{role:'user',content}],
           response_format:{type:'json_object'},max_tokens:1200}),signal:AbortSignal.timeout(21000)})
-      if(!reply.ok)return send(502,{})
-      const result=await reply.json()
-      counter.input+=result.usage?.prompt_tokens||0
-      counter.output+=result.usage?.completion_tokens||0
-      const plan=JSON.parse(result.choices[0].message.content)
+      const {plan,error,retry}=await readModel(reply,counter)
+      if(error)return fail(502,error,retry)
       counter.success++
       return send(200,plan)
       }finally{
@@ -82,7 +80,11 @@ http.createServer(async(req,res)=>{
     const bytes=await readFile(new URL(file,import.meta.url))
     res.writeHead(200,{'Content-Type':types[file.split('.').pop()]}).end(bytes)
   }catch(error){
-    if(req.url.endsWith('/think'))return send(502,{error:'Model request failed'})
+    if(req.url.endsWith('/think')){
+      if(error.name==='TimeoutError'||error.name==='AbortError')return fail(504,'DeepSeek 请求超时（21 秒）')
+      const code=error.cause?.code
+      return fail(502,'无法连接 DeepSeek，请检查网络或代理'+(/^[A-Z0-9_]+$/.test(code||'')?' · '+code:''))
+    }
     console.error('Static file error',req.url,error.code)
     if(error.code==='ENOENT')return send(404,{error:'File missing',hint:req.url.startsWith('/node_modules/')?installHint:'检查项目文件是否完整。'})
     send(500,{error:'File read failed',code:error.code})

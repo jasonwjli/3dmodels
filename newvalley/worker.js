@@ -107,7 +107,7 @@ function think(p){
         status='请求限频'
         return
       }
-      if(!r.ok)throw Error('模型服务异常')
+      if(!r.ok)throw Object.assign(Error(data.error||'本地服务 HTTP '+r.status),{retry:data.retry})
       const plan=validate(data,c)
       if(!plan)throw Error('计划无效')
       p.reply=plan
@@ -119,8 +119,8 @@ function think(p){
       const reason=e.name==='TimeoutError'?'超时':e.message
       w.history.push({time:w.time,name:p.name,mode:w.mode,error:reason})
       if(w.mode==='C'){
-        if(++tries>=2||reason.includes('预算'))failure=reason
-        status=failure||'准备重试'
+        if(e.retry===false||++tries>=2||reason.includes('预算'))failure=reason
+        status=failure||reason+' · 准备重试'
       }else status=reason+' · 本地决策'
     }).finally(()=>{
       if(epoch!==token)return
