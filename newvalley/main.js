@@ -1,10 +1,27 @@
 import * as T from './node_modules/three/build/three.module.js'
 import {point,river,cell,verbs,random} from './world.js'
 const $=id=>document.getElementById(id)
-const renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true})
-renderer.setPixelRatio(Math.min(1.6,devicePixelRatio))
-renderer.shadowMap.enabled=true
-renderer.shadowMap.type=T.PCFShadowMap
+import {mapView} from './map-view.js'
+function createRenderer(){
+  const canvas=$('view')
+  try{
+    const context=canvas.getContext('webgl2',{antialias:true})
+    if(!context)return null
+    const renderer=new T.WebGLRenderer({canvas,context,antialias:true})
+    renderer.setPixelRatio(Math.min(1.6,devicePixelRatio))
+    renderer.shadowMap.enabled=true
+    renderer.shadowMap.type=T.PCFShadowMap
+    return renderer
+  }catch(error){
+    console.warn('WebGL 初始化失败，使用二维地图',error)
+    // A canvas with an existing GL context cannot switch to 2D.
+    canvas.replaceWith(canvas.cloneNode(false))
+    return null
+  }
+}
+const renderer=createRenderer()
+const map=renderer?null:mapView($('view'))
+if(map)document.querySelector('.top small').textContent='二维地图 · WebGL 不可用'
 const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,420)
 scene.background=new T.Color('#d6ead5')
 const sun=new T.DirectionalLight(0xffedd2,2.05)
@@ -18,6 +35,9 @@ const center=new T.Vector3(1,0,0)
 let width=33,selected=0,following=false,tool='look',data,soil,toastTimer
 const colors=['#e88844','#5890cf','#c97594']
 const rng={seed:935},rand=()=>random(rng)
+let refresh=()=>map.refresh(soil)
+let person=controls
+if(renderer){
 const ball=new T.IcosahedronGeometry(1),box=new T.BoxGeometry(),cone=new T.ConeGeometry(1,1,8)
 const matrix=new T.Object3D()
 function batch(geometry,n,shadow=true){
@@ -85,7 +105,7 @@ for(let i=0;i<3800;i++){
   if(i%18===0)rocks('#afb579',x,.01,z,.55,.24,.46,rand())
 }
 const grow=batch(ball,20000),patch=batch(ball,2500,false)
-function refresh(){
+refresh=()=>{
   grow().count=patch().count=0
   soil.forEach((s,i)=>{
     const {x,z}=point(i)
@@ -105,7 +125,7 @@ function shape(parent,geo,color,x,y,z,a,b,c){
   m.position.set(x,y,z);m.scale.set(a,b,c);m.castShadow=true;parent.add(m)
   return m
 }
-function person(color,i){
+person=(color,i)=>{
   const root=new T.Group(),limbs=[]
   scene.add(root)
   const skin='#ffc08d',hair=['#613620','#342f32','#80442d'][i]
@@ -125,16 +145,21 @@ function person(color,i){
     shape(arm,box,color,0,-.23,0,.18,.49,.21)
     shape(arm,ball,skin,0,-.56,0,.115,.17,.118)
   }
-  const tag=document.createElement('button'),row=document.createElement('button')
-  tag.style.setProperty('--c',color);row.style.setProperty('--c',color)
-  row.innerHTML='<div class="avatar"></div><div><b></b><small></small></div><em></em>'
-  tag.onclick=row.onclick=()=>{selected=i;following=true;width=26;update()}
-  $('tags').append(tag);$('list').append(row)
+  const {tag,row}=controls(color,i)
   const branch=new T.Group()
   scene.add(branch)
   shape(branch,box,'#834a25',0,0,0,1.52,.21,.22)
   for(const k of [-1,1])shape(branch,box,'#edc38b',k*.765,0,0,.012,.19,.195)
   return {root,limbs,tag,row,branch}
+}
+}
+function controls(color,i){
+  const tag=document.createElement('button'),row=document.createElement('button')
+  tag.style.setProperty('--c',color);row.style.setProperty('--c',color)
+  row.innerHTML='<div class="avatar"></div><div><b></b><small></small></div><em></em>'
+  tag.onclick=row.onclick=()=>{selected=i;following=true;width=26;update()}
+  $('tags').append(tag);$('list').append(row)
+  return {tag,row}
 }
 const figures=colors.map(person)
 const stamp=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')
@@ -177,12 +202,13 @@ worker.onmessage=({data:msg})=>{
   const changed=data?.time!==msg.time||data?.status!==msg.status||data?.rain!==msg.rain
   if(msg.speed||changed||msg.terrain)needsDraw=true
   data=msg
-  if(msg.terrain){soil=msg.terrain;if(changed||dirty)refresh();dirty=false}
+  if(msg.terrain){soil=msg.terrain;refresh();}
   if(changed||dirtyUI)update();dirtyUI=false
 }
-let dirty=false,dirtyUI=false
+let dirtyUI=false
 function resize(){
   const {clientWidth:w,clientHeight:h}=$('view')
+  if(map)return map.resize(w,h)
   renderer.setSize(w,h,false)
   camera.left=-width/2;camera.right=width/2
   camera.top=width*h/w/2;camera.bottom=-camera.top
@@ -199,6 +225,7 @@ function draw(){
   needsDraw=false
   const p=data.people[selected]
   if(following)center.lerp(vector.set(p.x,0,p.z),data.speed?.15:1)
+  if(map)return map.draw(data,center,width,figures,colors,selected)
   camera.position.copy(center).add(vector.set(23,55,58))
   camera.lookAt(center);camera.updateMatrixWorld()
   sun.position.copy(center).add(vector.set(-34,56,18));sun.target.position.copy(center)
@@ -226,6 +253,7 @@ $('follow').onclick=()=>{following=!following;if(following)width=24;update()}
 const ray=new T.Raycaster(),floor=new T.Plane(new T.Vector3(0,1,0),0)
 function hit(e){
   const r=$('view').getBoundingClientRect()
+  if(map)return map.hit(e,r,center,width)
   ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},camera)
   return ray.ray.intersectPlane(floor,new T.Vector3())
 }
@@ -243,7 +271,7 @@ $('view').onpointerup=e=>{
   if(!soil||Math.max(Math.abs(x),Math.abs(z))>=75)return
   const s=soil[cell(x,z)]
   if(tool==='look'||s.channel)return tip(s.channel?'溪流 · 水源':'湿度 '+Math.round(s.water*100)+'%　养分 '+Math.round(s.food*100)+'%　种子 '+s.seed+'　果实 '+s.fruit)
-  dirty=true;send({at:{x,z,tool}});tip(tool==='seed'?'已投放一颗种子':'已浇水')
+  send({at:{x,z,tool}});tip(tool==='seed'?'已投放一颗种子':'已浇水')
 }
 for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>{
   tool=b.dataset.tool
@@ -259,7 +287,7 @@ function speed(n){
 for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>speed(+b.dataset.speed)
 $('pause').onclick=()=>speed(rate?0:1)
 $('rain').onclick=()=>send({rain:true})
-$('reset').onclick=()=>{if(confirm('重新生成山谷？未保存的进度将丢失。')){send({reset:true});following=false;width=33;center.set(1,0,0);dirty=true}}
+$('reset').onclick=()=>{if(confirm('重新生成山谷？未保存的进度将丢失。')){send({reset:true});following=false;width=33;center.set(1,0,0);dirtyUI=true}}
 const db=indexedDB.open('new-valley',1)
 db.onupgradeneeded=()=>db.result.createObjectStore('snapshots')
 function store(save){
@@ -274,6 +302,6 @@ $('save').onclick=()=>send({saveNow:true})
 $('load').onclick=()=>{
   try{
     const r=db.result.transaction('snapshots').objectStore('snapshots').get('v1')
-    r.onsuccess=()=>{if(!r.result)return tip('还没有存档');dirty=dirtyUI=true;send({reset:true,save:r.result});tip('已读取世界')}
+    r.onsuccess=()=>{if(!r.result)return tip('还没有存档');dirtyUI=true;send({reset:true,save:r.result});tip('已读取世界')}
   }catch{tip('浏览器存储不可用')}
 }

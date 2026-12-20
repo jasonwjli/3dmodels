@@ -1,7 +1,7 @@
 import http from 'node:http'
 import {readFile,access,constants} from 'node:fs/promises'
 const {DEEPSEEK_API_KEY:key,DEEPSEEK_MODEL:model,PORT=4173}=process.env
-const files=['index.html','style.css','main.js','worker.js','world.js','physics.js',
+const files=['index.html','style.css','main.js','map-view.js','worker.js','world.js','physics.js',
   'node_modules/three/build/three.module.js','node_modules/three/build/three.core.js',
   'node_modules/@mujoco/mujoco/mujoco.js','node_modules/@mujoco/mujoco/mujoco.wasm']
 const types={html:'text/html',css:'text/css',js:'text/javascript',wasm:'application/wasm'}
