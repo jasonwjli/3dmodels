@@ -203,6 +203,7 @@ const send=msg=>worker.postMessage(msg)
 function tip(msg){clearTimeout(toastTimer);$('tip').textContent=msg;toastTimer=setTimeout(()=>$('tip').textContent='',3700)}
 worker.onerror=e=>tip('模拟启动失败 '+e.message)
 worker.onmessage=({data:msg})=>{
+  if(msg.csv)return download(msg.csv,msg.fileMode)
   if(msg.report)return download(msg.report)
   if(msg.lab)showLab(msg)
   if(msg.notice)return tip(msg.notice)
@@ -307,10 +308,10 @@ document.addEventListener('visibilitychange',()=>{
 })
 window.addEventListener('pagehide',()=>send({flush:true}))
 
-function download(report){
+function download(report,csvMode){
   const a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
-  a.download='valley-'+report.mode+'-'+Date.now()+'.json'
+  a.href=URL.createObjectURL(new Blob([csvMode?report:JSON.stringify(report,null,2)],{type:csvMode?'text/csv;charset=utf-8':'application/json'}))
+  a.download=csvMode?'valley-activity-'+csvMode+'-'+Date.now()+'.csv':'valley-'+report.mode+'-'+Date.now()+'.json'
   a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
@@ -350,3 +351,5 @@ $('run').onclick=()=>{
 $('resume').onclick=()=>send({lab:'resume'})
 $('back').onclick=()=>send({lab:'return'})
 $('export').onclick=()=>send({export:true})
+
+$('activity').onclick=()=>send({activity:true})

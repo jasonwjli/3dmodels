@@ -68,7 +68,7 @@ export function physics(w,state){
         force.forEach((n,k)=>{f[l+k]+=n*scale;f[b+k]-=n*scale})
         p.strain=Math.max(0,(p.strain||0)+(Math.hypot(...err)>.6?.005:-.01))
         if(p.strain>1.25){
-          log(w,p,'握力不足，木头滑落了')
+          log(w,p,'握力不足，木头滑落了','失手')
           p.memory[0].branch=p.held
           p.held=null;p.strain=0;p.plan=[]
         }

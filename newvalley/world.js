@@ -84,9 +84,13 @@ export function observe(w,p){
   const here=cell(p.x,p.z)
   if(!p.visited.includes(here))p.visited.push(here)
 }
-export function log(w,p,text){
+export function log(w,p,text,kind="交流"){
   const item={time:w.time,name:p.name,text}
-  ;(w.history??=[]).push(item)
+  const step=p.plan[0]
+  ;(w.history??=[]).push({...item,kind,mode:w.mode,source:p.source,goal:p.goal,planId:p.planId,
+    op:step?.op,targetX:step?.x,targetZ:step?.z,x:p.x,z:p.z,rain:w.rain,
+    duration:step?w.time-p.started:undefined,hunger:p.hunger,water:p.water,energy:p.energy,
+    weakness:p.weakness,held:p.held})
   p.memory.unshift(item)
   p.memory.length=Math.min(12,p.memory.length)
   w.events.unshift(item)
@@ -132,7 +136,9 @@ function start(w,p,goal,steps,source){
   p.plan=steps
   p.source=source
   p.started=w.time
-  log(w,p,goal)
+  p.planId=w.history.length+1
+  log(w,p,goal,'目标')
+  w.history.at(-1).steps=structuredClone(steps)
 }
 export function accept(w,p,plan){
   if(!plan||p.plan.length||(w.mode!=="C"&&(p.held!==null||urgent(p))))return false
@@ -205,6 +211,7 @@ export function tick(w,request){
     if(w.mode==='C'&&!p.plan.length)continue
     if(w.mode!=='C'&&urgent(p)&&p.plan.length&&!p.saved&&p.held===null&&p.plan[0].op==='move' &&
       (p.energy<.18||Object.values(p.known).some(a=>a.water&&p.water<.18||a.fruit&&p.hunger<.18))){
+      w.history.push({time:w.time,name:p.name,planId:p.planId,goal:p.goal,mode:w.mode,source:p.source,kind:'中断',text:'紧急生理需求'})
       p.saved={goal:p.goal,plan:p.plan,source:p.source}
       p.plan=[]
     }
@@ -214,7 +221,7 @@ export function tick(w,request){
       local(w,p)
     }
     const t=p.plan[0],s=w.soil[cell(p.x,p.z)]
-    if(w.time-p.started>115){log(w,p,'未能及时抵达，重新评估');p.plan=[];continue}
+    if(w.time-p.started>115){log(w,p,'未能及时抵达，重新评估','超时');p.plan=[];continue}
     if(dist(p,t)>1.05)continue
     let result='',ok=true
     switch(t.op){
@@ -259,7 +266,7 @@ export function tick(w,request){
       }
       case 'inspect':result='土壤含水 '+Math.round(100*s.water)+'%，种子 '+s.seed+'，果实 '+s.fruit
     }
-    log(w,p,result||verbs[t.op]+(ok?' · 完成':' · 条件已改变，未成功'))
+    log(w,p,result||verbs[t.op]+(ok?' · 完成':' · 条件已改变，未成功'),'步骤结果')
     if(t.op==='grip')p.memory[0].branch=t.id
     const evidence={origin:t.op==='eat'&&ok?s.origin:undefined,time:w.time,op:t.op,ok,result,goal:p.goal,location:cell(p.x,p.z),...p.detail}
     ;(p.experiences??=[]).push(evidence)

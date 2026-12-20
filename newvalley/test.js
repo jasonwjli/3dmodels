@@ -109,3 +109,20 @@ test('resident seed deposits have provenance through germination',()=>{
   assert.equal(w.soil[i].origin.name,p.name)
   assert.equal(w.history.filter(e=>e.germination===i).length,1)
 })
+
+import {activityCSV} from './activity.js'
+test('CSV retains full history, links AI steps and quotes spreadsheet input',()=>{
+  const w=create(),p=w.people[0]
+  w.mode='C'
+  const goal='=1+1,"测试"'
+  accept(w,p,{goal,steps:[{op:'inspect',x:p.x,z:p.z}]})
+  tick(w)
+  for(let i=0;i<45;i++)w.history.push({time:i+2,error:'超时'})
+  const csv=activityCSV(w)
+  assert.ok(csv.startsWith('\uFEFF序号'))
+  assert.equal(csv.trimEnd().split('\r\n').length,48)
+  assert.ok(csv.includes('"目标","1","AI"'))
+  assert.ok(csv.includes('"步骤结果","1","AI"'))
+  assert.ok(csv.includes("'=1+1,"+'""测试""'))
+  assert.ok(csv.includes('"成功"'))
+})

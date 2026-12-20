@@ -1,3 +1,4 @@
+import {activityCSV} from './activity.js'
 let sent=-1,force=true
 import {create,tick,context,validate,accept,cell,observe,scenario} from './world.js'
 import {physics} from './physics.js'
@@ -116,7 +117,7 @@ function think(p){
     }).catch(e=>{
       if(epoch!==token)return
       const reason=e.name==='TimeoutError'?'超时':e.message
-      w.history.push({time:w.time,name:p.name,error:reason})
+      w.history.push({time:w.time,name:p.name,mode:w.mode,error:reason})
       if(w.mode==='C'){
         if(++tries>=2||reason.includes('预算'))failure=reason
         status=failure||'准备重试'
@@ -165,6 +166,7 @@ onmessage=({data})=>{
     switchWorld(data).finally(()=>{switching=false;last=performance.now()})
     return
   }
+  if(data.activity)return postMessage({csv:activityCSV(w),fileMode:w.mode})
   if(data.export)return postMessage({report:{scene:w.scene,seed:w.initialSeed,days:w.days,time:w.time,frame,mode:w.mode,model,usage,
     history:w.history,people:w.people.map(({name,decisions,visited,experiences,messages,sheltered})=>({name,decisions,sheltered,tiles:visited.length,experiences,messages}))}})
   if(data.retry){failure='';tries=0}
@@ -180,7 +182,7 @@ onmessage=({data})=>{
     if(experiment)return notice('请在实验室新建实验')
     reset()
   }
-  if((data.rain||data.at)&&experiment)w.history.push({time:w.time,intervention:data})
+  if(data.rain||data.at)w.history.push({time:w.time,intervention:data})
   if(data.saveNow)save(MANUAL)
   if(data.load){
     switching=true
