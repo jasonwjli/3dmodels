@@ -241,3 +241,64 @@ test('invalid step rejects entire plan with indexed reason',()=>{
   }
   assert.ok(check({op:'move',x:73.5,z:-73.5}).plan)
 })
+
+test('wrapped JSON plans are decoded without bypassing action validation',async()=>{
+  const plan={goal:'观察',steps:[{op:'inspect'}]}
+  const json=JSON.stringify(plan)
+  const read=content=>readModel(Response.json({choices:[{message:{content}}]}),{input:0,output:0})
+  for(const text of ['\uFEFF'+json,'```json\r\n'+json+'\r\n```',JSON.stringify(json),JSON.stringify([plan])]){
+    const result=await read(text)
+    assert.deepEqual(result.plan,plan)
+    assert.ok(validate(result.plan,{x:2,z:4}))
+  }
+  const invalid=await read('```json\n{"goal":"观察","steps":[{"op":"invent"}]}\n```')
+  assert.equal(validate(invalid.plan,{x:2,z:4}),null)
+  for(const text of [json+json,'['+json+','+json+']','[]','null','{"private":','说明'+json,' ']){
+    const result=await read(text)
+    assert.equal(result.code,'invalid_plan_json')
+    assert.equal(result.retry,true)
+    assert.equal(result.plan,undefined)
+    assert.doesNotMatch(result.error,/private/)
+  }
+})
+
+import {compactContext} from './compact-context.js'
+test('compact context keeps known resources, branch zero, attribution and unique evidence',()=>{
+  const w=create(),p=w.people[0]
+  observe(w,p)
+  const c=context(w,p)
+  c.places=Array.from({length:24},(_,i)=>({id:i,x:i,z:0,water:i===20,moisture:.41,
+    fruit:i===21?1:0,seed:i===22?1:0,growth:.7,at:15,from:i===21?'阿岚':undefined}))
+  const e={goal:'采集',time:2,location:24,op:'eat',ok:false,hypothesis:'观察果实'}
+  Object.assign(c,{priorEvidence:[e],experiences:[e],previousGoal:e.goal,memory:[{time:1,text:e.goal}]})
+  const before=structuredClone(c)
+  const out=compactContext(c)
+  assert.deepEqual(c,before)
+  assert.equal(out.level,'research')
+  assert.equal(out.experiences.length,1)
+  assert.equal(out.memory,undefined)
+  assert.equal(out.lastIdea.hypothesis,e.hypothesis)
+  assert.equal(out.branches[0].id,0)
+  assert.ok(JSON.stringify(out).length<JSON.stringify(c).length*.65)
+  c.previousPlanError='坐标无效'
+  const quick=compactContext(c)
+  assert.equal(quick.level,'quick')
+  assert.ok(quick.places.length<=5)
+  for(const i of [20,21,22])assert.ok(quick.places.some(row=>row[0]===i))
+  assert.equal(quick.places.find(row=>row[0]===21).at(-1),'阿岚')
+})
+
+test('usage counts metered calls, including malformed replies, by resident',async()=>{
+  const u={input:0,output:0}
+  for(const [name,input,content] of [['青禾',400,'{}'],['阿岚',200,'bad'],['青禾',250,'{}']]){
+    await readModel(Response.json({usage:{prompt_tokens:input,completion_tokens:10,prompt_cache_hit_tokens:100},
+      choices:[{message:{content}}]}),u,{name,level:'normal'})
+  }
+  await readModel(new Response(null,{status:429}),u)
+  assert.equal(u.samples,3)
+  assert.equal(u.input,850)
+  assert.equal(u.output,30)
+  assert.equal(u.cached,300)
+  assert.equal(u.residents['青禾'].input,650)
+  assert.equal(u.last.input,250)
+})

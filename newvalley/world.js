@@ -99,14 +99,22 @@ export function log(w,p,text,kind="交流"){
 export function context(w,p){
   const sort=(a,b)=>dist(p,a)-dist(p,b)
   const places=Object.values(p.known).sort(sort)
+  const experiences=p.experiences||[]
+  const latest=experiences.at(-1)
+  const priorEvidence=[]
+  for(let i=experiences.length-2;i>=0&&priorEvidence.length<3;i--){
+    const e=experiences[i]
+    if(e.location===cell(p.x,p.z)||e.goal===p.goal||e.op===latest.op&&(!e.ok||e.result))
+      priorEvidence.push(e)
+  }
   return {name:p.name,wet:p.wet,cold:p.cold,weakness:p.weakness,previousGoal:p.goal,
-    priorEvidence:p.experiences?.filter(e=>e.location===cell(p.x,p.z)||e.goal===p.goal).slice(-3),
+    priorEvidence:priorEvidence.reverse(),
     experiences:p.experiences?.slice(-6),messages:p.messages?.slice(-4),
     roof:w.roof&&dist(w.roof,p)<16?w.roof:undefined,overheadCover:Math.min(...w.branches.filter(b=>b.y>2.05).map(b=>dist(p,b)))<.75,
     x:p.x,z:p.z,time:w.time,rain:w.rain,held:p.held,energy:p.energy,
     hydration:p.water,satiety:p.hunger,curiosity:p.curiosity,memory:p.memory,
     places:[...new Set([...places.slice(0,18),...places.filter(a=>a.fruit).slice(0,3),
-      ...places.filter(a=>a.water).slice(0,3)])],
+      ...places.filter(a=>a.water).slice(0,3),...places.filter(a=>a.seed).slice(0,2)])],
     branches:w.branches.map((b,id)=>({x:b.x,z:b.z,y:b.y,id})).filter(b=>dist(p,b)<16),
     neighbors:w.people.filter(a=>a!==p&&dist(p,a)<10).map(a=>a.name)}
 }

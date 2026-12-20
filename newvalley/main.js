@@ -321,12 +321,22 @@ function showLab(msg){
   const p=msg.people[selected]
   const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
   write('mode',mode+' · '+(scene||'普通世界'))
+  const last=u.last
+  const levels={quick:'简短',normal:'常规',research:'深入',legacy:'标准'}
   write('metrics',[
     (model||'未配置模型')+' · 间隔 '+interval/1000+' 秒',
     '可请求倒计时 '+seconds+' 秒 · '+(failure||msg.status),
     '思考中 '+(msg.people.find(a=>a.waiting)?.name||'—')+' · 队列 '+(queue.join('、')||'—'),
     '近一分钟 '+(u.minute||0)+' · 今日 '+(u.total||0)+' / '+(u.budget||'∞'),
-    '输入 '+(u.input||0)+' · 输出 '+(u.output||0)+' tokens',
+    'Token 用量 · 输入 / 输出',
+    last?'最近一次 '+last.name+'（'+levels[last.level]+'） '+last.input+' / '+last.output:'暂无用量回报',
+    ...(last?[
+      '平均每次 '+Math.round(u.input/u.samples)+' / '+Math.round(u.output/u.samples)+'（'+u.samples+' 次）',
+      '最近上下文 · 环境 '+last.places+' 字符 · 记忆 '+last.memory+' 字符'
+    ]:[]),
+    '今日累计 '+(u.input||0)+' / '+(u.output||0)+' · 缓存命中 '+(u.cached??'未知'),
+    ...(u.estimatedCost!=null?['预计费用 ¥'+u.estimatedCost.toFixed(5)]:[]),
+    ...Object.entries(u.residents||{}).map(([name,r])=>name+' '+r.input+' / '+r.output+'（'+r.samples+' 次）'),
     '服务成功率 '+(u.total?Math.round(100*u.success/u.total)+'%':'—')+' · 平均 '+(u.total?Math.round(u.ms/u.total):0)+' ms',
     roof?'遮挡区域 (6, 0) · 半径 3 米':''
   ].join('\n'))

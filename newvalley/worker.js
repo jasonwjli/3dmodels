@@ -1,3 +1,4 @@
+import {compactContext} from './compact-context.js'
 import {localStatus,describeFailure} from './connection.js'
 import {activityCSV} from './activity.js'
 let sent=-1,force=true
@@ -109,7 +110,7 @@ function think(p){
   observe(w,p)
   const c=context(w,p),token=epoch
   if(p.previousPlanError)c.previousPlanError=p.previousPlanError
-  fetch('/v2/think',{method:'POST',body:JSON.stringify(c),
+  fetch('/v2/think',{method:'POST',body:JSON.stringify(compactContext(c)),
     headers:{'X-Compact-Plan':p.compactRetry?'1':'0'},
     signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])})
     .then(async r=>{
@@ -121,7 +122,8 @@ function think(p){
         status='请求限频'
         return
       }
-      p.compactRetry=data?.code==="output_length"
+      p.compactRetry=!r.ok&&['output_length','invalid_plan_json'].includes(data?.code)
+      if(p.compactRetry)p.previousPlanError=data.error
       if(!r.ok)throw Object.assign(Error(data.error||'本地服务 HTTP '+r.status),{retry:data.retry})
       const {plan,error}=checkPlan(data,c)
       if(error){

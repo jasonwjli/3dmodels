@@ -10,7 +10,7 @@ try{
 }
 
 const {DEEPSEEK_API_KEY:key,DEEPSEEK_MODEL:model,PORT=4173}=process.env
-const files=['connection.js','activity.js','index.html','style.css','main.js','map-view.js','worker.js','world.js','physics.js',
+const files=['compact-context.js','connection.js','activity.js','index.html','style.css','main.js','map-view.js','worker.js','world.js','physics.js',
   'node_modules/three/build/three.module.js','node_modules/three/build/three.core.js',
   'node_modules/@mujoco/mujoco/mujoco.js','node_modules/@mujoco/mujoco/mujoco.wasm']
 const types={html:'text/html',css:'text/css',js:'text/javascript',wasm:'application/wasm'}
@@ -29,14 +29,20 @@ const intervalMs=Number(process.env.AI_REQUEST_INTERVAL_MS||5000)
 const budget=Number(process.env.AI_DAILY_REQUEST_LIMIT||0)
 if(!Number.isSafeInteger(intervalMs)||intervalMs<1||!Number.isSafeInteger(budget)||budget<0)
   throw Error('Invalid AI interval or budget')
+const prices=['AI_INPUT_PER_M','AI_OUTPUT_PER_M','AI_CACHED_PER_M'].map(k=>Number(process.env[k]))
+function estimatedCost(u){
+  const [input,output,cached]=prices
+  if(!u.samples||!prices.every(n=>Number.isFinite(n)&&n>=0)||u.cacheSamples!==u.samples)return undefined
+  return ((u.input-u.cached)*input+u.output*output+u.cached*cached)/1e6
+}
 let next=0,busy=false,recent=[],usage={}
 function stats(){
   const now=Date.now(),day=new Date(now).toISOString().slice(0,10)
   if(usage.day!==day)usage={day,total:0,success:0,input:0,output:0,ms:0}
   recent=recent.filter(t=>now-t<60000)
-  return {...usage,minute:recent.length,busy,budget,retryMs:Math.max(0,next-now)}
+  return {...usage,estimatedCost:estimatedCost(usage),minute:recent.length,busy,budget,retryMs:Math.max(0,next-now)}
 }
-const cognition=prompt+' 可用 wait 等待约5秒。share 可带 message 和 to 邻居姓名。可用 push 向物体施力，需提供 branches 中的数字 id 和 -1 到 1 的方向分量 dx,dz。返回 reason 简短理由、hypothesis 待检验假设、expectedOutcome 可观察预期。若有 previousPlanError，请修正指出的字段并重新输出完整计划。参考已有记录，必要时调整方法。'
+const cognition=prompt+' places 各行依 placeFields 排列，water=1 表示溪流，seenAt 是观察时间，from 是转述者。可用 wait 等待约5秒。share 可带 message 和 to 邻居姓名。可用 push 向物体施力，需提供 branches 中的数字 id 和 -1 到 1 的方向分量 dx,dz。返回 reason 简短理由、hypothesis 待检验假设、expectedOutcome 可观察预期。若有 previousPlanError，请修正指出的字段并重新输出完整计划。参考已有记录，必要时调整方法。'
 
 http.createServer(async(req,res)=>{
   const send=(code,data)=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(data))
@@ -56,6 +62,8 @@ http.createServer(async(req,res)=>{
         content+=chunk
         if(content.length>24000)return fail(413,'居民上下文过长',false)
       }
+      let resident
+      try{resident=JSON.parse(content)}catch{return fail(400,'上下文 JSON 无效',false)}
       const current=stats()
       if(busy||current.retryMs)return send(429,current)
       if(budget&&usage.total>=budget)return send(429,{...current,exhausted:true})
@@ -69,7 +77,7 @@ http.createServer(async(req,res)=>{
         method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
         body:JSON.stringify(planRequest(model,req.url==='/think'?prompt:cognition,content,
           req.headers['x-compact-plan']==='1')),signal:AbortSignal.timeout(21000)})
-      const {plan,error,retry,code}=await readModel(reply,counter)
+      const {plan,error,retry,code}=await readModel(reply,counter,resident)
       if(error)return fail(502,error,retry,code)
       counter.success++
       return send(200,plan)
