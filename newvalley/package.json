@@ -1,0 +1,1 @@
+{"name":"newvalley","type":"module","private":true,"scripts":{"start":"node server.js","test":"node test.js"},"dependencies":{"three":"0.187.0","@mujoco/mujoco":"4.2.0"}}

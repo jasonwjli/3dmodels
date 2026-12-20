@@ -1,0 +1,48 @@
+*{box-sizing:border-box}
+body{margin:0;display:flex;height:100dvh;background:#f8f8ef;color:#223e33;font:14px system-ui,"Microsoft YaHei",sans-serif}
+main{flex:1;position:relative;overflow:hidden;background:#97bd73}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+button{border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer;border-radius:10px;padding:9px 12px;white-space:nowrap}
+button:hover{background:#deeadc}
+button.active,#pause,#save{background:#245541;color:white}
+.glass{position:absolute;display:flex;align-items:center;padding:6px;background:#fffef5f5;border-radius:16px;box-shadow:0 4px 22px #142f2326;gap:3px}
+header{top:22px;left:22px;padding:10px 15px!important}
+strong{font-size:20px;letter-spacing:4px}
+small{font-size:10px;font-weight:750;letter-spacing:1.6px;display:block;color:#65816e}
+.clock{border-left:1px solid #d7ddcf;padding-left:15px;margin-left:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.transport{right:22px;top:24px}
+.tools{left:50%;transform:translateX(-50%);bottom:24px}
+.zoom{right:22px;bottom:24px;flex-direction:column;font-size:18px}
+#tip{position:absolute;bottom:88px;left:50%;transform:translateX(-50%);background:#183e32e8;color:white;border-radius:12px;padding:9px 14px;white-space:nowrap;pointer-events:none}
+#tip:empty{display:none}
+aside{width:330px;display:flex;flex-direction:column;padding:25px 23px 18px;overflow:auto;box-shadow:-4px 0 24px #2342;z-index:2}
+.row,.top,footer{display:flex;justify-content:space-between;align-items:center}
+#status{font-size:12px;color:#396f56}
+#status:before{content:'● ';color:#76a360}
+h2{margin:18px 0;font-size:23px}
+h2 span{font-size:13px;color:#8c9d8c;vertical-align:middle}
+#list button{width:100%;display:flex;align-items:center;text-align:left;gap:12px;margin-bottom:6px;border:1px solid #dde3d7;background:#fffef9;padding:9px 12px;border-radius:15px}
+#list button.active{background:#e3eedf;color:#234c39;border-color:#7eaa89}
+#list small{font-size:12px;letter-spacing:0;font-weight:450;margin-top:3px}
+#list em{margin-left:auto;font-style:normal;color:#738671;font-size:11px}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--c);position:relative;overflow:hidden}
+.avatar:before{content:'';position:absolute;left:9px;top:6px;width:22px;height:24px;background:#efb28b;box-shadow:inset 2px 8px #49362c,0 23px 0 6px #ffffff99;border-radius:48%}
+.avatar:after{content:'•  •';font-size:10px;position:absolute;left:14px;top:14px;color:#442f23}
+#detail{border-bottom:1px solid #dae0d3;padding:12px 0 18px}
+#follow{padding:5px 12px;background:#e2ebdc;color:#245541;font-size:12px}
+p{line-height:1.6;margin:9px 0;color:#516557;overflow-wrap:anywhere}
+#meters{display:flex;gap:12px}
+label{flex:1;font-size:12px}
+label i{height:6px;display:block;margin-top:7px;background:#e4e6db;border-radius:4px;overflow:hidden}
+label u{display:block;height:100%}
+#journal{flex:1;min-height:140px;overflow:hidden;display:flex;flex-direction:column;margin:18px 0}
+#feed{overflow:auto;font-size:12px;color:#516557;margin-top:12px}
+article{display:flex;gap:10px;line-height:1.65;margin-bottom:12px;overflow-wrap:anywhere}
+time{font-variant-numeric:tabular-nums;color:#8b998a}
+footer{border-top:1px solid #dae0d3;padding-top:14px;font-size:13px}
+#tags{position:absolute;inset:0;pointer-events:none}
+#tags button{position:absolute;transform:translate(-50%,-100%);border-radius:20px;background:#183d31e8;color:#fff;pointer-events:auto;padding:5px 12px;font-size:12px;box-shadow:0 3px 8px #0002}
+#tags button:before{content:'● ';color:var(--c)}
+#tags .active{outline:2px solid #ffffe8}
+@media(max-width:950px){.transport{top:100px;right:12px}.zoom{bottom:90px;right:12px}header{top:12px;left:12px}}
+@media(max-width:740px){body{flex-direction:column}aside{height:37%;width:100%;padding:14px}#list{display:flex;gap:4px}#list button{padding:5px;gap:4px}.avatar,#list em,h2{display:none}#list small{font-size:10px}.top{margin-bottom:8px}.tools{bottom:12px}button{padding:8px}header{padding:5px!important}.transport{top:76px}#tip{font-size:11px;bottom:70px}}

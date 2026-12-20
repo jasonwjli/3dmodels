@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新谷 · New Valley</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main>
+<canvas id="view"></canvas><div id="tags"></div>
+<header class="glass">
+<svg width="44" height="40" viewBox="0 0 48 42" fill="none" stroke="#366851" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="33" cy="9" r="6" fill="#edaa43" stroke="none"/><path d="M3 29 16 8 27 25 35 17 45 31M5 34Q19 26 37 36M14 39Q20 35 26 39"/><path d="M12 16 17 18 20 15"/></svg>
+<div><strong>新谷</strong><small>NEW VALLEY</small></div>
+<div class="clock" id="clock">载入山谷…</div><button title="切换降雨" id="rain">☀ 晴</button>
+</header>
+<div class="glass transport"><button id="pause" title="暂停或继续">Ⅱ</button><button data-speed="1" class="active">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
+<div id="tip"></div>
+<div class="glass tools"><button data-tool="look" class="active">◎ 观察</button><button data-tool="seed">⚘ 撒种</button><button data-tool="water">♧ 浇水</button><button id="home">⌖ 全景</button></div>
+<div class="glass zoom"><button id="plus">＋</button><button id="minus">−</button></div>
+</main>
+<aside>
+<section class="top"><small>FIELD NOTES &nbsp; / &nbsp; 01</small><div id="status">初始化</div></section>
+<h2>山谷居民 <span>03</span></h2>
+<div id="list"></div>
+<section id="detail">
+<div class="row"><b id="name"></b><button id="follow">跟随</button></div>
+<p id="goal"></p><div id="meters"></div>
+</section>
+<section id="journal"><div class="row"><b>山谷日志</b><small>LIVE</small></div><div id="feed"></div></section>
+<footer><button id="save">保存世界</button><button id="load">读取</button><button id="reset">重新开始</button></footer>
+</aside><script type="module" src="main.js"></script></body></html>
