@@ -47,3 +47,9 @@ footer{border-top:1px solid #dae0d3;padding-top:14px;font-size:13px}
 @media(max-width:950px){.transport{top:100px;right:12px}.zoom{bottom:90px;right:12px}header{top:12px;left:12px}}
 @media(max-width:740px){body{flex-direction:column}aside{height:37%;width:100%;padding:14px}#list{display:flex;gap:4px}#list button{padding:5px;gap:4px}.avatar,#list em,h2{display:none}#list small{font-size:10px}.top{margin-bottom:8px}.tools{bottom:12px}button{padding:8px}header{padding:5px!important}.transport{top:76px}#tip{font-size:11px;bottom:70px}}
 #storage{font-size:12px;letter-spacing:0;margin-bottom:8px}
+#lab{margin-top:12px;font-size:12px;background:#e5efdf;border-radius:12px;padding:10px;line-height:1.7}
+#lab summary{cursor:pointer;font-weight:700}
+#lab input{width:44px}
+#lab input,#lab select{color:inherit;background:#fffefa;border:1px solid #bbcebb;border-radius:5px;padding:4px}
+#lab button{padding:7px}
+#metrics,#mind{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}

@@ -120,11 +120,6 @@ refresh=()=>{
   })
   grow();patch()
 }
-function shape(parent,geo,color,x,y,z,a,b,c){
-  const m=new T.Mesh(geo,new T.MeshLambertMaterial({color,flatShading:true}))
-  m.position.set(x,y,z);m.scale.set(a,b,c);m.castShadow=true;parent.add(m)
-  return m
-}
 person=(color,i)=>{
   const root=new T.Group(),limbs=[]
   scene.add(root)
@@ -153,6 +148,11 @@ person=(color,i)=>{
   return {root,limbs,tag,row,branch}
 }
 }
+function shape(parent,geo,color,x,y,z,a,b,c){
+  const m=new T.Mesh(geo,new T.MeshLambertMaterial({color,flatShading:true}))
+  m.position.set(x,y,z);m.scale.set(a,b,c);m.castShadow=true;parent.add(m)
+  return m
+}
 function controls(color,i){
   const tag=document.createElement('button'),row=document.createElement('button')
   tag.style.setProperty('--c',color);row.style.setProperty('--c',color)
@@ -160,6 +160,11 @@ function controls(color,i){
   tag.onclick=row.onclick=()=>{selected=i;following=true;width=26;update()}
   $('tags').append(tag);$('list').append(row)
   return {tag,row}
+}
+const canopy=renderer?shape(scene,new T.CylinderGeometry(3,3,.12,32),'#cd9354',6,2.5,0,1,1,1):null
+if(canopy){
+  canopy.material.transparent=true
+  canopy.material.opacity=.45
 }
 const figures=colors.map(person)
 const stamp=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')
@@ -198,6 +203,8 @@ const send=msg=>worker.postMessage(msg)
 function tip(msg){clearTimeout(toastTimer);$('tip').textContent=msg;toastTimer=setTimeout(()=>$('tip').textContent='',3700)}
 worker.onerror=e=>tip('模拟启动失败 '+e.message)
 worker.onmessage=({data:msg})=>{
+  if(msg.report)return download(msg.report)
+  if(msg.lab)showLab(msg)
   if(msg.notice)return tip(msg.notice)
   if(msg.storage){$('storage').textContent=msg.storage;return}
   const changed=data?.time!==msg.time||data?.status!==msg.status||data?.rain!==msg.rain
@@ -299,3 +306,47 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden)send({flush:true})
 })
 window.addEventListener('pagehide',()=>send({flush:true}))
+
+function download(report){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
+  a.download='valley-'+report.mode+'-'+Date.now()+'.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function showLab(msg){
+  const {mode,scene,model,usage:u,seconds,queue,interval,failure,roof}=msg.lab
+  if(canopy)canopy.visible=!!roof
+  const p=msg.people[selected]
+  const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
+  write('mode',mode+' · '+(scene||'普通世界'))
+  write('metrics',[
+    (model||'未配置模型')+' · 间隔 '+interval/1000+' 秒',
+    '可请求倒计时 '+seconds+' 秒 · '+(failure||msg.status),
+    '思考中 '+(msg.people.find(a=>a.waiting)?.name||'—')+' · 队列 '+(queue.join('、')||'—'),
+    '近一分钟 '+(u.minute||0)+' · 今日 '+(u.total||0)+' / '+(u.budget||'∞'),
+    '输入 '+(u.input||0)+' · 输出 '+(u.output||0)+' tokens',
+    '服务成功率 '+(u.total?Math.round(100*u.success/u.total)+'%':'—')+' · 平均 '+(u.total?Math.round(u.ms/u.total):0)+' ms',
+    roof?'遮挡区域 (6, 0) · 半径 3 米':''
+  ].join('\n'))
+  write('mind',[
+    p.name+' · AI 目标 '+(p.decisions?.AI||0)+' · 本地目标 '+(p.decisions?.本地||0),
+    '虚弱 '+Math.round((p.weakness||0)*100)+'% · 潮湿 '+Math.round((p.wet||0)*100)+'%',
+    '理由 '+(p.detail?.reason||'—'),'假设 '+(p.detail?.hypothesis||'—'),
+    '预期 '+(p.detail?.expectedOutcome||'—'),
+    '计划 '+p.plan.map(t=>verbs[t.op]).join(' → '),
+    ...(p.experiences||[]).map(e=>verbs[e.op]+' · '+(e.result||(e.ok?'成功':'失败'))),
+    ...(p.messages||[]).map(e=>e.from+'：'+e.text)
+  ].join('\n'))
+}
+$('apply').onclick=()=>send({mode:$('policy').value})
+$('retry').onclick=()=>send({retry:true})
+$('run').onclick=()=>{
+  const seed=Number($('seed').value),days=Number($('days').value)
+  if(!Number.isSafeInteger(seed)||!Number.isSafeInteger(days)||days<1)return tip('请填写整数种子和正整数天数')
+  if(confirm('替换上一次实验自动存档？B 和 C 模式可能产生模型费用。'))
+    send({lab:'new',mode:$('policy').value,seed,days,scene:$('scene').value})
+}
+$('resume').onclick=()=>send({lab:'resume'})
+$('back').onclick=()=>send({lab:'return'})
+$('export').onclick=()=>send({export:true})

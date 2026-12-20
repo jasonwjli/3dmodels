@@ -8,7 +8,7 @@ export function random(w){
   return w.seed/4294967296
 }
 export function create(seed=42){
-  const w={seed,time:0,rain:false,soil:[],people:[],logs:[],branches:[],events:[]}
+  const w={weather:{seed},mode:"B",history:[],seed,time:0,rain:false,soil:[],people:[],logs:[],branches:[],events:[]}
   for(let i=0;i<N*N;i++){
     const {x,z}=point(i), gap=Math.abs(x-river(z))
     const plant=gap>2 && random(w)<.044
@@ -42,6 +42,8 @@ export function ecology(w){
       if(s.seed && s.water>.28 && s.food>.12){
         s.seed--
         s.mass=.04
+        s.origin=s.deposits?.shift()||null
+        if(s.origin)w.history.push({time:w.time,germination:i,origin:s.origin})
         s.age=0
       }
       return
@@ -84,6 +86,7 @@ export function observe(w,p){
 }
 export function log(w,p,text){
   const item={time:w.time,name:p.name,text}
+  ;(w.history??=[]).push(item)
   p.memory.unshift(item)
   p.memory.length=Math.min(12,p.memory.length)
   w.events.unshift(item)
@@ -92,11 +95,15 @@ export function log(w,p,text){
 export function context(w,p){
   const sort=(a,b)=>dist(p,a)-dist(p,b)
   const places=Object.values(p.known).sort(sort)
-  return {x:p.x,z:p.z,time:w.time,rain:w.rain,held:p.held,energy:p.energy,
+  return {name:p.name,wet:p.wet,cold:p.cold,weakness:p.weakness,previousGoal:p.goal,
+    priorEvidence:p.experiences?.filter(e=>e.location===cell(p.x,p.z)||e.goal===p.goal).slice(-3),
+    experiences:p.experiences?.slice(-6),messages:p.messages?.slice(-4),
+    roof:w.roof&&dist(w.roof,p)<16?w.roof:undefined,overheadCover:Math.min(...w.branches.filter(b=>b.y>2.05).map(b=>dist(p,b)))<.75,
+    x:p.x,z:p.z,time:w.time,rain:w.rain,held:p.held,energy:p.energy,
     hydration:p.water,satiety:p.hunger,curiosity:p.curiosity,memory:p.memory,
     places:[...new Set([...places.slice(0,18),...places.filter(a=>a.fruit).slice(0,3),
       ...places.filter(a=>a.water).slice(0,3)])],
-    branches:w.branches.map((b,id)=>({...b,id})).filter(b=>dist(p,b)<16),
+    branches:w.branches.map((b,id)=>({x:b.x,z:b.z,y:b.y,id})).filter(b=>dist(p,b)<16),
     neighbors:w.people.filter(a=>a!==p&&dist(p,a)<10).map(a=>a.name)}
 }
 export function validate(plan,c){
@@ -106,23 +113,32 @@ export function validate(plan,c){
   for(const item of plan.steps){
     if(!item)return null
     const {op,x,z,id}=item
-    if(!['move','rest','drink','eat','take','release','scoop','grip','share','inspect'].includes(op))return null
+    if(!['move','rest','drink','eat','take','release','scoop','grip','share','inspect','wait','push'].includes(op))return null
     if(![x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=72))return null
-    if(op==='grip'&&!c.branches.some(b=>b.id===id))return null
-    steps.push({op,x,z,id:op==='grip'?id:undefined})
+    if(['push','grip'].includes(op)&&!c.branches.some(b=>b.id===id))return null
+    if(op==='push'&&![item.dx,item.dz].every(n=>Number.isFinite(n)&&Math.abs(n)<=1))return null
+    steps.push({op,x,z,id:['push','grip'].includes(op)?id:undefined,
+      ...(op==='push'?{dx:item.dx,dz:item.dz}:{}),
+      ...(op==='share'?{message:String(item.message||'').slice(0,180),to:String(item.to||'')}: {})})
   }
-  return {goal:plan.goal,steps}
+  const text=k=>typeof plan[k]==='string'?plan[k].slice(0,160):''
+  return {goal:plan.goal,steps,reason:text('reason'),hypothesis:text('hypothesis'),expectedOutcome:text('expectedOutcome')}
 }
 function start(w,p,goal,steps,source){
   p.goal=goal
+  p.decisions??={AI:0,'本地':0}
+  p.decisions[source]++
+  p.detail=null
   p.plan=steps
   p.source=source
   p.started=w.time
   log(w,p,goal)
 }
 export function accept(w,p,plan){
-  if(!plan||p.held!==null||p.plan.length||urgent(p))return false
+  if(!plan||p.plan.length||(w.mode!=="C"&&(p.held!==null||urgent(p))))return false
   start(w,p,plan.goal,plan.steps,'AI')
+  p.detail={reason:plan.reason,hypothesis:plan.hypothesis,expectedOutcome:plan.expectedOutcome}
+  w.history.at(-1).decision=structuredClone(plan)
   return true
 }
 const urgent=p=>Math.min(p.energy,p.water,p.hunger)<.18
@@ -170,14 +186,24 @@ function local(w,p){
 }
 export function tick(w,request){
   w.time++
-  if(w.time%60===0)w.rain=random(w)<.3
+  if(w.time%60===0)w.rain=random(w.weather??={seed:w.seed})<.3
   ecology(w)
   for(const p of w.people){
     observe(w,p)
     p.hunger=clamp(p.hunger-.003)
     p.water=clamp(p.water-.005)
     p.energy=clamp(p.energy-.0035)
-    if(urgent(p)&&p.plan.length&&!p.saved&&p.held===null&&p.plan[0].op==='move' &&
+    const sheltered=(w.roof&&dist(w.roof,p)<3)||w.branches.some(b=>b.y>2.05&&dist(b,p)<.75)
+    if(w.rain&&sheltered)p.sheltered=(p.sheltered||0)+1
+    if(Number.isInteger(p.held)&&w.people.some(a=>a!==p&&a.held===p.held)){
+      const b=w.branches[p.held]
+      w.history.push({time:w.time,name:p.name,jointGrip:p.held,x:b.x,z:b.z,y:b.y})
+    }
+    p.wet=clamp((p.wet||0)+(w.rain&&!sheltered?.04:-.025))
+    p.cold=clamp((p.cold||0)+p.wet*.025-.012)
+    p.weakness=clamp((p.weakness||0)+(Math.min(p.water,p.hunger)<.15||p.cold>.65?.015:-.025))
+    if(w.mode==='C'&&!p.plan.length)continue
+    if(w.mode!=='C'&&urgent(p)&&p.plan.length&&!p.saved&&p.held===null&&p.plan[0].op==='move' &&
       (p.energy<.18||Object.values(p.known).some(a=>a.water&&p.water<.18||a.fruit&&p.hunger<.18))){
       p.saved={goal:p.goal,plan:p.plan,source:p.source}
       p.plan=[]
@@ -192,25 +218,40 @@ export function tick(w,request){
     if(dist(p,t)>1.05)continue
     let result='',ok=true
     switch(t.op){
+      case 'wait':if(w.time-p.started<5)continue;break
+      case 'push':
+        ok=dist(p,w.branches[t.id])<1.3
+        if(ok&&!t.pushed){t.pushed=w.time;continue}
+        break
       case 'rest':p.energy=clamp(p.energy+.09);if(p.energy<.94)continue;break
       case 'drink':ok=s.channel;if(ok)p.water=1;break
       case 'eat':ok=s.fruit>0;if(ok){s.fruit--;s.seed++;p.hunger=1}break
-      case 'take':ok=s.seed>0&&p.held===null;if(ok){s.seed--;p.held='seed'}break
+      case 'take':ok=s.seed>0&&p.held===null;if(ok){s.seed--;s.deposits?.shift();p.held='seed'}break
       case 'scoop':ok=s.water>=.2&&p.held===null;if(ok){s.water-=.2;p.held='water'}break
       case 'release':
         ok=p.held!==null
-        if(p.held==='seed')s.seed++
+        if(p.held==='seed'){
+          const seeds=s.deposits??=[]
+          while(seeds.length<s.seed)seeds.push(null)
+          seeds.push({name:p.name,time:w.time})
+          s.seed++
+        }
         if(p.held==='water')s.water=clamp(s.water+.2)
         p.held=null
         break
       case 'grip':{
         const b=w.branches[t.id]
-        ok=dist(p,b)<1.15&&p.held===null&&!w.people.some(a=>a.held===t.id)
+        ok=dist(p,b)<1.15&&p.held===null&&w.people.filter(a=>a.held===t.id).length<2
         if(ok)p.held=t.id
         break
       }
       case 'share':{
-        const peer=w.people.find(a=>a!==p&&dist(a,p)<10)
+        const peer=w.people.find(a=>a!==p&&(!t.to||a.name===t.to)&&dist(a,p)<10)
+        if(peer&&t.message){
+          ;(peer.messages??=[]).push({from:p.name,text:t.message,time:w.time})
+          log(w,peer,p.name+' 说：'+t.message)
+          break
+        }
         const fact=Object.values(p.known).find(a=>a.fruit&&!peer?.known[a.id])
         ok=!!(peer&&fact)
         if(ok){peer.known[fact.id]={...fact,from:p.name};log(w,peer,p.name+' 告诉我一处果树的位置')}
@@ -220,9 +261,33 @@ export function tick(w,request){
     }
     log(w,p,result||verbs[t.op]+(ok?' · 完成':' · 条件已改变，未成功'))
     if(t.op==='grip')p.memory[0].branch=t.id
+    const evidence={origin:t.op==='eat'&&ok?s.origin:undefined,time:w.time,op:t.op,ok,result,goal:p.goal,location:cell(p.x,p.z),...p.detail}
+    ;(p.experiences??=[]).push(evidence)
+    w.history.at(-1).outcome=evidence
     if(ok)p.plan.shift()
     else p.plan=[]
     p.started=w.time
   }
 }
-export const verbs={move:'行走',rest:'休息',drink:'饮水',eat:'进食',take:'拾取种子',release:'放下',scoop:'捧水',grip:'抓取木头',share:'交流',inspect:'观察'}
+export const verbs={wait:'等待',push:'推动',move:'行走',rest:'休息',drink:'饮水',eat:'进食',take:'拾取种子',release:'放下',scoop:'捧水',grip:'抓取木头',share:'交流',inspect:'观察'}
+
+export function scenario(data){
+  const world=create(data.seed)
+  world.scene=data.scene;world.initialSeed=data.seed;world.days=data.days
+  world.mode=data.mode
+  if(world.scene==='农业')world.soil.forEach((s,i)=>{if(i%4){s.mass=s.fruit=s.age=0}})
+  if(world.scene==='避雨'){world.rain=true;world.roof={x:6,z:0}}
+  if(world.scene==='搬运')world.branches[0].kg=8
+  if(world.scene==='传承'){
+    const p=world.people[0]
+    const site=world.soil.findIndex(s=>s.fruit)
+    if(site>=0){
+      p.x=site%50*3-73.5;p.z=Math.floor(site/50)*3-73.5
+      const x=p.x,z=p.z
+      observe(world,p)
+      p.x=2;p.z=4
+      p.memory.push({time:0,name:p.name,text:'曾在 '+x+','+z+' 见过果实'})
+    }
+  }
+  return world
+}

@@ -72,3 +72,40 @@ test('personal sight and travel beyond 75m, balance, grip failure and snapshot r
   assert.ok(copy.pose().every((x,i)=>Math.abs(x-b.pose()[i])<1e-6))
   b.close();copy.close()
 })
+
+test('C leaves intentions to AI even at critical hydration and weakness recovers',()=>{
+  const w=create(),p=w.people[0]
+  w.mode='C'
+  p.water=0
+  for(let i=0;i<45;i++)tick(w)
+  assert.ok(w.people.every(a=>!a.plan.length&&!a.goal))
+  assert.ok(p.weakness>.5)
+  assert.ok(accept(w,p,{goal:'recover',steps:[{op:'wait',x:p.x,z:p.z}]}))
+  p.water=1
+  for(let i=0;i<40;i++)tick(w)
+  assert.equal(p.weakness,0)
+  assert.equal(p.decisions.AI,1)
+})
+test('shared rain sequence, shelter and testimony stay independent of local exploration',()=>{
+  const a=create(),b=create()
+  b.mode='C';b.roof={x:2,z:4}
+  b.rain=true
+  const [p,q]=b.people
+  accept(b,p,{goal:'talk',steps:[{op:'share',to:q.name,message:'测试',x:p.x,z:p.z}]})
+  tick(a);tick(b)
+  assert.ok(q.wet>p.wet)
+  assert.equal(q.messages[0].from,p.name)
+  for(let i=1;i<120;i++){tick(a);tick(b)}
+  assert.equal(a.weather.seed,b.weather.seed)
+})
+
+test('resident seed deposits have provenance through germination',()=>{
+  const w=create(),p=w.people[0],i=cell(p.x,p.z)
+  w.people=[p];w.mode='C'
+  Object.assign(w.soil[i],{seed:0,water:.8,mass:0,fruit:0})
+  p.held='seed'
+  accept(w,p,{goal:'drop',steps:[{op:'release',x:p.x,z:p.z}]})
+  tick(w);tick(w)
+  assert.equal(w.soil[i].origin.name,p.name)
+  assert.equal(w.history.filter(e=>e.germination===i).length,1)
+})

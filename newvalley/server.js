@@ -24,28 +24,57 @@ for(const file of files.filter(name=>name.startsWith('node_modules/'))){
   }
 }
 const prompt=`你是山谷中的居民，根据个人观测自行设定愿望。尝试实验、探索、交流、改变环境或延续之前的想法。只输出 JSON {"goal":"简短中文意图","steps":[{"op":"move","x":1,"z":2}]}。每步自动走到坐标，再尝试操作。坐标 -72 到 72，每格3米。最多12步。可用 move, inspect, rest, drink(溪流), eat(果实), take(地面种子), scoop(捧水), grip(木头，必须附带数字id), release(松手), share(向附近人分享果实位置)。手一次容纳一物。别假定结果。上次经历在memory，饱腹、水分和体力的1表示充足。`
-let next=0
+const intervalMs=Number(process.env.AI_REQUEST_INTERVAL_MS||5000)
+const budget=Number(process.env.AI_DAILY_REQUEST_LIMIT||0)
+if(!Number.isSafeInteger(intervalMs)||intervalMs<1||!Number.isSafeInteger(budget)||budget<0)
+  throw Error('Invalid AI interval or budget')
+let next=0,busy=false,recent=[],usage={}
+function stats(){
+  const now=Date.now(),day=new Date(now).toISOString().slice(0,10)
+  if(usage.day!==day)usage={day,total:0,success:0,input:0,output:0,ms:0}
+  recent=recent.filter(t=>now-t<60000)
+  return {...usage,minute:recent.length,busy,budget,retryMs:Math.max(0,next-now)}
+}
+const cognition=prompt+' 可用 wait 等待约5秒。share 可带 message 和 to 邻居姓名。可用 push 向物体施力，需提供木头 id 和方向 dx,dz。返回 reason 简短理由、hypothesis 待检验假设、expectedOutcome 可观察预期。参考已有记录，必要时调整方法。'
+
 http.createServer(async(req,res)=>{
   const send=(code,data)=>res.writeHead(code,{'Content-Type':'application/json'}).end(JSON.stringify(data))
   try{
     if(!['localhost:'+PORT,'127.0.0.1:'+PORT].includes(req.headers.host))return send(403,{})
-    if(req.url==='/status')return send(200,{enabled:!!(key&&model)})
-    if(req.url==='/think'){
+    if(req.url==='/status')return send(200,{enabled:!!(key&&model),intervalMs,model,usage:stats()})
+    if(req.url==='/v2/usage')return send(200,stats())
+    if(['/think','/v2/think'].includes(req.url)){
       if(req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host)return send(403,{})
       if(!key||!model)return send(503,{})
-      if(Date.now()<next)return send(429,{})
-      next=Date.now()+10000
       let content=''
       for await(const chunk of req.setEncoding('utf8')){
         content+=chunk
         if(content.length>24000)return send(413,{})
       }
+      const current=stats()
+      if(busy||current.retryMs)return send(429,current)
+      if(budget&&usage.total>=budget)return send(429,{...current,exhausted:true})
+      const started=Date.now(),counter=usage
+      next=started+intervalMs
+      recent.push(started)
+      counter.total++
+      busy=true
+      try{
       const reply=await fetch('https://api.deepseek.com/chat/completions',{
         method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-        body:JSON.stringify({model,messages:[{role:'system',content:prompt},{role:'user',content}],
+        body:JSON.stringify({model,messages:[{role:'system',content:req.url==="/think"?prompt:cognition},{role:'user',content}],
           response_format:{type:'json_object'},max_tokens:1200}),signal:AbortSignal.timeout(21000)})
       if(!reply.ok)return send(502,{})
-      return send(200,JSON.parse((await reply.json()).choices[0].message.content))
+      const result=await reply.json()
+      counter.input+=result.usage?.prompt_tokens||0
+      counter.output+=result.usage?.completion_tokens||0
+      const plan=JSON.parse(result.choices[0].message.content)
+      counter.success++
+      return send(200,plan)
+      }finally{
+        counter.ms+=Date.now()-started
+        busy=false
+      }
     }
     const path=req.url.split('?')[0]
     const file=path==='/'?'index.html':path.slice(1)
@@ -53,7 +82,7 @@ http.createServer(async(req,res)=>{
     const bytes=await readFile(new URL(file,import.meta.url))
     res.writeHead(200,{'Content-Type':types[file.split('.').pop()]}).end(bytes)
   }catch(error){
-    if(req.url==='/think')return send(502,{error:'Model request failed'})
+    if(req.url.endsWith('/think'))return send(502,{error:'Model request failed'})
     console.error('Static file error',req.url,error.code)
     if(error.code==='ENOENT')return send(404,{error:'File missing',hint:req.url.startsWith('/node_modules/')?installHint:'检查项目文件是否完整。'})
     send(500,{error:'File read failed',code:error.code})

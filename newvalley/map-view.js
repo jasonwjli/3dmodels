@@ -45,7 +45,7 @@ export function mapView(canvas){
       for(let j=0;j<s.fruit;j++)dot(g,x+.48*Math.cos(2*j),z+.48*Math.sin(2*j),.18,'#f24627')
     })
   }
-  function draw({q,rain},center,width,figures,colors,selected){
+  function draw({q,rain,lab},center,width,figures,colors,selected){
     const scale=canvas.width/width
     const left=canvas.width/2-center.x*scale,top=canvas.height/2-center.z*scale
     ctx.setTransform(1,0,0,1,0,0)
@@ -53,6 +53,7 @@ export function mapView(canvas){
     ctx.fillRect(0,0,canvas.width,canvas.height)
     ctx.setTransform(scale,0,0,scale,left,top)
     ctx.drawImage(land,-75,-75,150,150)
+    if(lab.roof)dot(ctx,lab.roof.x,lab.roof.z,3,"#b57738a8")
     if(rain){
       ctx.fillStyle='#284b6633'
       ctx.fillRect(-75,-75,150,150)

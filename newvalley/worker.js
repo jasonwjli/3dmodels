@@ -1,12 +1,18 @@
 let sent=-1,force=true
-import {create,tick,context,validate,accept,cell} from './world.js'
+import {create,tick,context,validate,accept,cell,observe,scenario} from './world.js'
 import {physics} from './physics.js'
-let available=0
+let available=0,interval=5000,usage={},model='',active=null,failure='',cursor=0,tries=0
+let experiment=false
+const slotName=slot=>experiment?'lab-'+slot:slot
 let w,b,frame=0,speed=1,enabled=false,status='本地决策',epoch=0,elapsed=0,last=performance.now()
 function reset(save){
   const nextWorld=save?.world??create()
   const nextBody=physics(nextWorld,save?.body)
   epoch++
+  active?.abort()
+  active=null;failure='';tries=cursor=0
+  nextWorld.mode??='B'
+  nextWorld.history??=[]
   sent=-1
   b?.close()
   w=nextWorld
@@ -30,7 +36,7 @@ function openStorage(){
 }
 function read(slot){
   return new Promise((resolve,reject)=>{
-    const request=db.transaction('snapshots').objectStore('snapshots').get(slot)
+    const request=db.transaction('snapshots').objectStore('snapshots').get(slotName(slot))
     request.onsuccess=()=>resolve(request.result)
     request.onerror=()=>reject(request.error)
   })
@@ -46,7 +52,7 @@ function save(slot=AUTO){
     const world=structuredClone(w)
     for(const p of world.people){delete p.waiting;delete p.reply}
     const tx=db.transaction('snapshots','readwrite')
-    tx.objectStore('snapshots').put({world,body:b.save(),frame},slot)
+    tx.objectStore('snapshots').put({world,body:b.save(),frame},slotName(slot))
     if(auto)dirty=false
     tx.oncomplete=()=>{
       if(auto)indicator('已自动保存 · '+new Date().toLocaleTimeString())
@@ -74,38 +80,115 @@ try{
   indicator('自动存档不可用，当前为临时世界')
 }
 await fetch('/status').then(r=>r.json()).then(data=>{
-  enabled=data.enabled
+  interval=data.intervalMs;usage=data.usage;model=data.model;enabled=data.enabled
   if(enabled)status='AI 待命'
 }).catch(()=>{status="离线 · 本地决策"})
+function queue(){
+  return w.people.slice(cursor).concat(w.people.slice(0,cursor)).filter(p=>!p.plan.length&&!p.reply)
+}
 function think(p){
-  if(performance.now()<available||w.people.some(a=>a.waiting))return false
-  available=performance.now()+10500
+  if(active||performance.now()<available)return false
+  const controller=active=new AbortController()
+  available=performance.now()+interval
   p.waiting=true
   p.next=w.time+55
   status='AI 思考中'
+  observe(w,p)
   const c=context(w,p),token=epoch
-  fetch('/think',{method:'POST',body:JSON.stringify(c),signal:AbortSignal.timeout(25000)})
+  fetch('/v2/think',{method:'POST',body:JSON.stringify(c),
+    signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])})
     .then(async r=>{
-      if(!r.ok)throw Error(r.status===429?'请求限频':'服务异常')
-      const plan=validate(await r.json(),c)
+      const data=await r.json()
       if(epoch!==token)return
+      if(data.exhausted)throw Error('请求预算已用完')
+      if(r.status===429){
+        available=performance.now()+Math.max(500,data.retryMs||0)
+        status='请求限频'
+        return
+      }
+      if(!r.ok)throw Error('模型服务异常')
+      const plan=validate(data,c)
       if(!plan)throw Error('计划无效')
       p.reply=plan
+      cursor=(w.people.indexOf(p)+1)%w.people.length
+      tries=0
       status='AI 已连接'
-    }).catch(e=>{if(epoch===token)status=(e.name==='TimeoutError'?'超时':e.message)+' · 本地决策'})
-    .finally(()=>{if(epoch===token)p.waiting=false})
+    }).catch(e=>{
+      if(epoch!==token)return
+      const reason=e.name==='TimeoutError'?'超时':e.message
+      w.history.push({time:w.time,name:p.name,error:reason})
+      if(w.mode==='C'){
+        if(++tries>=2||reason.includes('预算'))failure=reason
+        status=failure||'准备重试'
+      }else status=reason+' · 本地决策'
+    }).finally(()=>{
+      if(epoch!==token)return
+      active=null;p.waiting=false
+      fetch('/v2/usage').then(r=>r.json()).then(u=>usage=u).catch(()=>{})
+    })
   return true
 }
+function gate(){
+  if(w.days&&w.time>=w.days*240&&frame%200===0){failure='实验结束';return true}
+  if(w.mode!=='C')return false
+  if(!enabled)failure='请配置 DeepSeek 并重启'
+  if(failure)return true
+  for(const p of w.people){
+    if(p.reply){accept(w,p,p.reply);w.history.at(-1).frame=frame;delete p.reply;dirty=true}
+  }
+  const pending=queue()
+  if(!pending.length)return false
+  if(!active&&!think(pending[0]))status='等待调用额度'
+  return true
+}
+async function switchWorld(data){
+  if(!db||!autoEnabled)return notice('本地存储不可用')
+  dirty=true;save()
+  const old=experiment
+  experiment=data.lab!=='return'
+  try{
+    if(data.lab==='new'){
+      const world=scenario(data)
+      reset({world})
+      dirty=true;save()
+    }else if(!await restore(AUTO)){
+      experiment=old
+      notice('未找到存档')
+    }
+  }catch{experiment=old;notice('无法切换世界')}
+}
+let switching=false
 onmessage=({data})=>{
+  if(switching)return
+  if(data.lab){
+    switching=true
+    switchWorld(data).finally(()=>{switching=false;last=performance.now()})
+    return
+  }
+  if(data.export)return postMessage({report:{scene:w.scene,seed:w.initialSeed,days:w.days,time:w.time,frame,mode:w.mode,model,usage,
+    history:w.history,people:w.people.map(({name,decisions,visited,experiences,messages,sheltered})=>({name,decisions,sheltered,tiles:visited.length,experiences,messages}))}})
+  if(data.retry){failure='';tries=0}
+  if(data.mode&&data.mode!==w.mode){
+    reset({world:w,body:b.save(),frame})
+    w.mode=data.mode
+    for(const p of w.people){p.plan=[];delete p.saved;delete p.reply;delete p.waiting}
+    w.history.push({time:w.time,mode:w.mode})
+    dirty=true;save()
+  }
   if('speed'in data)speed=data.speed
-  if(data.reset)reset()
+  if(data.reset){
+    if(experiment)return notice('请在实验室新建实验')
+    reset()
+  }
+  if((data.rain||data.at)&&experiment)w.history.push({time:w.time,intervention:data})
   if(data.saveNow)save(MANUAL)
   if(data.load){
+    switching=true
     restore(MANUAL).then(found=>{
       if(!found)return notice('还没有手动存档')
-      dirty=true
-      save()
-    }).catch(()=>notice('读取手动存档失败'))
+      w.history.push({time:w.time,intervention:'manual restore'})
+      dirty=true;save()
+    }).catch(()=>notice('读取手动存档失败')).finally(()=>{switching=false;last=performance.now()})
   }
   if(data.rain)w.rain=!w.rain
   if(data.at){
@@ -122,22 +205,28 @@ onmessage=({data})=>{
 
 setInterval(()=>save(),10000)
 setInterval(()=>{
+  if(enabled&&!active)fetch('/v2/usage').then(r=>r.json()).then(u=>usage=u).catch(()=>{})
+},5000)
+setInterval(()=>{
   const now=performance.now()
-  elapsed+=Math.min(100,now-last)*speed
+  if(!switching)elapsed+=Math.min(100,now-last)*speed
   last=now
   let count=0
-  while(speed&&elapsed>=5&&count++<60){
+  while(!switching&&speed&&elapsed>=5&&count++<60){
+    if(gate()){elapsed=0;break}
     if(frame%200===0){
       for(const p of w.people)if(p.reply){accept(w,p,p.reply);delete p.reply}
-      tick(w,enabled?think:null)
+      tick(w,w.mode==="B"&&enabled?think:null)
     }
     dirty=true
     b.step()
     frame++
     elapsed-=5
   }
-  const people=w.people.map(({known,visited,...p})=>({...p,seen:visited.length}))
+  const people=w.people.map(({known,visited,experiences,messages,...p})=>({...p,seen:visited.length,experiences:experiences?.slice(-4),messages:messages?.slice(-3)}))
   const terrain=sent!==w.time||force?w.soil:undefined
   force=false;sent=w.time
-  postMessage({people,terrain,time:w.time,events:w.events,rain:w.rain,q:b.pose(),status,speed})
+  postMessage({people,terrain,time:w.time,events:w.events,rain:w.rain,q:b.pose(),status:failure||(w.mode==='A'?'本地决策':status),speed,
+    lab:{experiment,scene:w.scene,roof:w.roof,mode:w.mode,model,usage,interval,failure,
+      seconds:Math.max(0,Math.ceil((available-now)/1000)),queue:w.mode==='C'?queue().map(p=>p.name):[] }})
 },33)
