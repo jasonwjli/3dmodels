@@ -13,6 +13,8 @@ npm ci --prefix newvalley
 npm start --prefix newvalley
 ```
 
+如果已进入 `newvalley` 目录，首次运行 `npm ci` 安装依赖，然后用 `npm run dev` 或 `npm start` 启动同一个服务。
+
 访问 http://127.0.0.1:4173/ 。服务只监听本机。停止服务使用 Ctrl+C。
 运行 `npm test --prefix newvalley` 验证生态、计划校验、物理移动和快照恢复。
 
