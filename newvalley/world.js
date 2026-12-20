@@ -110,23 +110,53 @@ export function context(w,p){
     branches:w.branches.map((b,id)=>({x:b.x,z:b.z,y:b.y,id})).filter(b=>dist(p,b)<16),
     neighbors:w.people.filter(a=>a!==p&&dist(p,a)<10).map(a=>a.name)}
 }
-export function validate(plan,c){
-  if(!plan || typeof plan.goal!=='string'||!plan.goal.trim()||plan.goal.length>100||
-    !Array.isArray(plan.steps)||!plan.steps.length||plan.steps.length>12)return null
+// Accept decimal strings without coercing null, blanks or booleans to zero.
+function numeric(v){
+  return typeof v==='string'&&/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(v.trim())?Number(v):v
+}
+export function checkPlan(plan,c){
+  if(typeof plan?.goal!=='string'||!plan.goal.trim()||plan.goal.length>100)
+    return {error:'goal 必须是 1–100 字的意图'}
+  if(!Array.isArray(plan.steps)||!plan.steps.length||plan.steps.length>12)
+    return {error:'steps 必须包含 1–12 个步骤'}
   const steps=[]
   for(const item of plan.steps){
-    if(!item)return null
-    const {op,x,z,id}=item
-    if(!['move','rest','drink','eat','take','release','scoop','grip','share','inspect','wait','push'].includes(op))return null
-    if(![x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=72))return null
-    if(['push','grip'].includes(op)&&!c.branches.some(b=>b.id===id))return null
-    if(op==='push'&&![item.dx,item.dz].every(n=>Number.isFinite(n)&&Math.abs(n)<=1))return null
-    steps.push({op,x,z,id:['push','grip'].includes(op)?id:undefined,
-      ...(op==='push'?{dx:item.dx,dz:item.dz}:{}),
-      ...(op==='share'?{message:String(item.message||'').slice(0,180),to:String(item.to||'')}: {})})
+    const op=typeof item?.op==='string'?item.op.trim().toLowerCase():''
+    const reject=reason=>({error:'第 '+(steps.length+1)+' 步 '+(Object.hasOwn(verbs,op)?op:'')+'：'+reason})
+    if(!Object.hasOwn(verbs,op))return reject('op 缺失或不支持')
+    const id=numeric(item.id),wood=op==='grip'||op==='push'
+    const branch=wood&&c.branches.find(b=>b.id===id)
+    if(wood&&!branch)return reject('id 必须是可见木头的编号')
+    let x=numeric(item.x),z=numeric(item.z)
+    if(x===undefined&&z===undefined){
+      // Local actions happen at the last planned destination, not the initial position.
+      const at=branch||steps.at(-1)||c
+      if(wood||['rest','inspect','release','wait','share'].includes(op)){
+        x=at.x
+        z=at.z
+      }
+    }
+    if(![x,z].every(Number.isFinite))return reject('需要完整的数字坐标 x 和 z')
+    if(Math.max(Math.abs(x),Math.abs(z))>73.5)return reject('坐标超出地块中心范围 ±73.5')
+    const step={op,x,z}
+    if(wood)step.id=id
+    if(op==='push'){
+      step.dx=numeric(item.dx)
+      step.dz=numeric(item.dz)
+      if(![step.dx,step.dz].every(n=>Number.isFinite(n)&&Math.abs(n)<=1))
+        return reject('dx 和 dz 必须是 -1 到 1 的数字')
+    }
+    if(op==='share'){
+      step.message=String(item.message||'').slice(0,180)
+      step.to=String(item.to||'')
+    }
+    steps.push(step)
   }
   const text=k=>typeof plan[k]==='string'?plan[k].slice(0,160):''
-  return {goal:plan.goal,steps,reason:text('reason'),hypothesis:text('hypothesis'),expectedOutcome:text('expectedOutcome')}
+  return {plan:{goal:plan.goal,steps,reason:text('reason'),hypothesis:text('hypothesis'),expectedOutcome:text('expectedOutcome')}}
+}
+export function validate(plan,c){
+  return checkPlan(plan,c).plan??null
 }
 function start(w,p,goal,steps,source){
   p.goal=goal

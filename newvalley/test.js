@@ -194,3 +194,50 @@ test('model network failure returns JSON and leaves the server available',async 
   assert.equal(oversized.code,413)
   assert.equal(oversized.data.retry,false)
 })
+
+import {planRequest} from './model-response.js'
+test('truncated output is discarded and compact retry requests a short plan',async()=>{
+  const response=await readModel(Response.json({choices:[{finish_reason:'length',message:{content:'{"goal":'}}]}),{input:0,output:0})
+  assert.equal(response.code,'output_length')
+  assert.equal(response.plan,undefined)
+  assert.equal(response.retry,true)
+  const normal=planRequest('fake','JSON','{}',false,{})
+  assert.equal(normal.max_tokens,4096)
+  assert.equal(normal.thinking.type,'disabled')
+  const env={DEEPSEEK_THINKING:'enabled',DEEPSEEK_MAX_TOKENS:'6000'}
+  assert.equal(planRequest('fake','JSON','{}',false,env).thinking.type,'enabled')
+  const compact=planRequest('fake','JSON','{}',true,env)
+  assert.equal(compact.max_tokens,6000)
+  assert.equal(compact.thinking.type,'disabled')
+  assert.match(compact.messages[0].content,/最多 3 步/)
+})
+
+import {checkPlan} from './world.js'
+test('six-step model response normalizes local actions and preserves branch zero',async()=>{
+  const w=create(),p=w.people[0]
+  observe(w,p)
+  const c=context(w,p)
+  const raw={goal:'观察附近',steps:[{op:'inspect'},{op:' MOVE ',x:'3',z:'4'},
+    {op:'wait'},{op:'grip',id:'0'},{op:'release'},{op:'rest'}]}
+  const reply=Response.json({choices:[{message:{content:JSON.stringify(raw)}}]})
+  const {plan}=await readModel(reply,{input:0,output:0})
+  const checked=checkPlan(plan,c)
+  assert.ok(accept(w,p,checked.plan))
+  assert.equal(p.plan.length,6)
+  assert.deepEqual(p.plan[0],{op:'inspect',x:p.x,z:p.z})
+  assert.deepEqual(p.plan[2],{op:'wait',x:3,z:4})
+  assert.equal(p.plan[3].id,0)
+  assert.equal(p.plan[4].x,c.branches[0].x)
+  assert.deepEqual(validate(checked.plan,c),checked.plan)
+})
+test('invalid step rejects entire plan with indexed reason',()=>{
+  const c={x:0,z:0,branches:[]}
+  const check=last=>checkPlan({goal:'test',steps:[{op:'wait'},last]},c)
+  for(const step of [{op:'move'},{op:'rest',x:1},{op:'move',x:null,z:0},
+    {op:'grip',id:0},{op:'createPlant'},{op:'move',x:75,z:0}]){
+    const result=check(step)
+    assert.match(result.error,/第 2 步/)
+    assert.equal(result.plan,undefined)
+  }
+  assert.ok(check({op:'move',x:73.5,z:-73.5}).plan)
+})

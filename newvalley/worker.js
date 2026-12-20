@@ -1,7 +1,7 @@
 import {localStatus,describeFailure} from './connection.js'
 import {activityCSV} from './activity.js'
 let sent=-1,force=true
-import {create,tick,context,validate,accept,cell,observe,scenario} from './world.js'
+import {create,tick,context,checkPlan,accept,cell,observe,scenario} from './world.js'
 import {physics} from './physics.js'
 let available=0,interval=5000,usage={},model='',active=null,failure='',cursor=0,tries=0
 let experiment=false
@@ -108,7 +108,9 @@ function think(p){
   status='AI 思考中'
   observe(w,p)
   const c=context(w,p),token=epoch
+  if(p.previousPlanError)c.previousPlanError=p.previousPlanError
   fetch('/v2/think',{method:'POST',body:JSON.stringify(c),
+    headers:{'X-Compact-Plan':p.compactRetry?'1':'0'},
     signal:AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])})
     .then(async r=>{
       const data=await r.json()
@@ -119,9 +121,14 @@ function think(p){
         status='请求限频'
         return
       }
+      p.compactRetry=data?.code==="output_length"
       if(!r.ok)throw Object.assign(Error(data.error||'本地服务 HTTP '+r.status),{retry:data.retry})
-      const plan=validate(data,c)
-      if(!plan)throw Error('计划无效')
+      const {plan,error}=checkPlan(data,c)
+      if(error){
+        p.previousPlanError=error
+        throw Error('计划无效 · '+error)
+      }
+      delete p.previousPlanError
       p.reply=plan
       cursor=(w.people.indexOf(p)+1)%w.people.length
       tries=0

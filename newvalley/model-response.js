@@ -22,7 +22,7 @@ export async function readModel(reply,counter){
   counter.input+=data?.usage?.prompt_tokens||0
   counter.output+=data?.usage?.completion_tokens||0
   const choice=data?.choices?.[0]
-  if(choice?.finish_reason==='length')return {error:'模型输出达到长度上限，计划被截断'}
+  if(choice?.finish_reason==='length')return {error:'模型输出达到长度上限，计划被截断',code:'output_length',retry:true}
   const content=choice?.message?.content
   if(typeof content!=='string'||!content.trim())return {error:'模型返回空内容'}
   try{
@@ -30,4 +30,14 @@ export async function readModel(reply,counter){
     if(plan&&typeof plan==='object'&&!Array.isArray(plan))return {plan}
   }catch{}
   return {error:'模型未返回有效 JSON 计划'}
+}
+
+export function planRequest(model,prompt,content,compact,env=process.env){
+  const thinking=env.DEEPSEEK_THINKING==='enabled'&&!compact?'enabled':'disabled'
+  const max_tokens=Number(env.DEEPSEEK_MAX_TOKENS)
+  const format=compact?'上次输出超长。这次仅返回 goal 和 steps，最多 3 步。':
+    '使用紧凑 JSON，文本字段各不超过 60 个字，不重复上下文，不输出额外解释。'
+  return {model,thinking:{type:thinking},response_format:{type:'json_object'},
+    max_tokens:Number.isInteger(max_tokens)&&max_tokens>=512&&max_tokens<=8192?max_tokens:4096,
+    messages:[{role:'system',content:prompt+format},{role:'user',content}]}
 }
