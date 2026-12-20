@@ -198,7 +198,8 @@ const send=msg=>worker.postMessage(msg)
 function tip(msg){clearTimeout(toastTimer);$('tip').textContent=msg;toastTimer=setTimeout(()=>$('tip').textContent='',3700)}
 worker.onerror=e=>tip('模拟启动失败 '+e.message)
 worker.onmessage=({data:msg})=>{
-  if(msg.snapshot)return store(msg.snapshot)
+  if(msg.notice)return tip(msg.notice)
+  if(msg.storage){$('storage').textContent=msg.storage;return}
   const changed=data?.time!==msg.time||data?.status!==msg.status||data?.rain!==msg.rain
   if(msg.speed||changed||msg.terrain)needsDraw=true
   data=msg
@@ -287,21 +288,14 @@ function speed(n){
 for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>speed(+b.dataset.speed)
 $('pause').onclick=()=>speed(rate?0:1)
 $('rain').onclick=()=>send({rain:true})
-$('reset').onclick=()=>{if(confirm('重新生成山谷？未保存的进度将丢失。')){send({reset:true});following=false;width=33;center.set(1,0,0);dirtyUI=true}}
-const db=indexedDB.open('new-valley',1)
-db.onupgradeneeded=()=>db.result.createObjectStore('snapshots')
-function store(save){
-  try{
-    const tx=db.result.transaction('snapshots','readwrite')
-    tx.objectStore('snapshots').put(save,'v1')
-    tx.oncomplete=()=>tip('世界已保存')
-    tx.onabort=()=>tip('保存失败')
-  }catch{tip('浏览器存储不可用')}
-}
+$('reset').onclick=()=>{if(confirm('重新生成山谷并替换自动存档？手动存档会保留。')){send({reset:true});following=false;width=33;center.set(1,0,0);dirtyUI=true}}
 $('save').onclick=()=>send({saveNow:true})
 $('load').onclick=()=>{
-  try{
-    const r=db.result.transaction('snapshots').objectStore('snapshots').get('v1')
-    r.onsuccess=()=>{if(!r.result)return tip('还没有存档');dirtyUI=true;send({reset:true,save:r.result});tip('已读取世界')}
-  }catch{tip('浏览器存储不可用')}
+  if(!confirm('读取手动存档并替换当前世界和自动存档？'))return
+  dirtyUI=true
+  send({load:true})
 }
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)send({flush:true})
+})
+window.addEventListener('pagehide',()=>send({flush:true}))
